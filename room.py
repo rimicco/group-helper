@@ -18,6 +18,7 @@ HOST = "127.0.0.1"
 POLL = 0.4
 INTERNET_POLL = 0.65
 INTERNET_READY_SECONDS = 60
+INTERNET_JOIN_DNS_SECONDS = 20
 FRESH_FOR = 2.5
 LEAVE_AFTER = 14
 NAME_LENGTH = 24
@@ -34,6 +35,10 @@ class RoomError(Exception):
 
 
 class RoomUnavailable(Exception):
+    pass
+
+
+class RoomDNSUnavailable(RoomUnavailable):
     pass
 
 
@@ -222,10 +227,12 @@ def post_json(connection, path, body):
             error = payload.get("error")
             raise RoomError(error[:200] if isinstance(error, str) else "Der Raum hat die Anfrage abgelehnt.")
         return payload
+    except gaierror as error:
+        connection.close()
+        raise RoomDNSUnavailable("Tunneladresse per DNS nicht auflösbar") from error
     except (OSError, HTTPException, ValueError) as error:
         connection.close()
-        problem = "Tunneladresse per DNS nicht auflösbar" if isinstance(error, gaierror) else type(error).__name__
-        raise RoomUnavailable(problem) from error
+        raise RoomUnavailable(type(error).__name__) from error
     except RoomUnavailable:
         connection.close()
         raise
@@ -330,6 +337,17 @@ class RoomSession:
         if wait:
             self.worker.join(timeout=5)
 
+    def _join(self, code, name):
+        deadline = monotonic() + INTERNET_JOIN_DNS_SECONDS
+        while not self.stop.is_set():
+            try:
+                return _RoomClient(code, name)
+            except RoomDNSUnavailable:
+                if not self.internet or monotonic() >= deadline:
+                    raise
+                self.stop.wait(0.8)
+        return None
+
     def _run(self, name, code):
         host = client = tunnel = None
         try:
@@ -342,9 +360,9 @@ class RoomSession:
                 if self.internet:
                     tunnel = QuickTunnel(host.port)
                     code = internet_code(host, tunnel, self.stop)
-            if self.stop.is_set():
+            client = self._join(client_code, name)
+            if client is None:
                 return
-            client = _RoomClient(client_code, name)
             unavailable_since = None
             while not self.stop.is_set():
                 if tunnel is not None and not tunnel.running():

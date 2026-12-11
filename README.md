@@ -21,7 +21,7 @@ Im Tab **Telemetriefelder** findest du die Rohdaten zum Prüfen. Das gebündelte
 3. Den Code kopieren und an den Mitspieler weitergeben. Der Mitspieler trägt seinen Anzeigenamen und den Code im Gruppenraum ein und klickt **Beitreten**.
 4. Wer seine Daten teilen möchte, aktiviert **Eigene Spieldaten lokal lesen** und **Eigene Telemetrie senden**.
 
-Der Internet-Raum verwendet einen temporären [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). Der Raumdienst läuft beim Gastgeber und ist über HTTPS erreichbar. Der Code enthält die Tunnel-Kennung und einen zufälligen Raumschlüssel. Gib ihn nur an die eingeladenen Mitspieler weiter. Mit **Raum verlassen** oder beim Schließen des Gastgeberfensters endet der Internet-Raum. Beim nächsten Öffnen wird ein neuer Code erzeugt. Falls das System-DNS den temporären Tunnelnamen nicht auflösen kann, fragt der Helfer diesen Namen zusätzlich bei Cloudflare über HTTPS ab. Der Raumcode wird bei der DNS-Abfrage nicht übertragen. Quick Tunnels sind für Tests gedacht und haben keine Verfügbarkeitsgarantie.
+Der Internet-Raum verwendet einen temporären [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). Der Raumdienst läuft beim Gastgeber und ist über HTTPS erreichbar. Der Code enthält die Tunnel-Kennung und einen zufälligen Raumschlüssel. Gib ihn nur an die eingeladenen Mitspieler weiter. Mit **Raum verlassen** oder beim Schließen des Gastgeberfensters endet der Internet-Raum. Beim nächsten Öffnen wird ein neuer Code erzeugt. Falls das System-DNS den temporären Tunnelnamen nicht auflösen kann, fragt der Helfer diesen Namen zusätzlich bei Cloudflare über HTTPS ab. Diese DNS-Abfrage enthält als Raumbezug ausschließlich den temporären Tunnelnamen. Beim Beitreten versucht der Helfer die Verbindung nach einem DNS-Fehler erneut. Quick Tunnels sind für Tests gedacht und haben keine Verfügbarkeitsgarantie.
 
 ### Gruppenraum auf einem PC testen
 
@@ -91,4 +91,4 @@ py -3.12 group_helper.py
 - **11.12.2026** · Mehrere konfigurierbare Overlays mit Vorlagen, Rahmen, Beschriftung, Deckkraft und scrollbaren Details ergänzt. Die Raumfreigabe auf HP und Lebensstatus beschränkt.
 - **11.12.2026** · Internet-Raum mit temporärem HTTPS-Tunnel, Einladungsprüfung und Verbindungsstatus hinzugefügt. Der Windows-Download liefert die geprüfte Cloudflare-Komponente mit.
 - **11.12.2026** · Portables Windows-Ordnerpaket als privater GitHub-Release veröffentlicht. Der Release-Workflow testet den Build, prüft das ZIP mit ClamAV und legt die SHA-256-Prüfsumme bei.
-- **11.12.2026** · Alternative DNS-Abfrage für Cloudflare-Tunnelnamen beim Öffnen und Beitreten ergänzt. Die HTTPS-Zertifikatsprüfung verwendet weiter den ursprünglichen Tunnelnamen.
+- **11.12.2026** · Alternative DNS-Abfrage für Cloudflare-Tunnelnamen beim Öffnen und Beitreten ergänzt. Der Helfer prüft das HTTPS-Zertifikat gegen den ursprünglichen Tunnelnamen.

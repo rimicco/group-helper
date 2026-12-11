@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 from overlay_settings import COMPACT, DETAIL, OXYGEN, PRESETS, ROOM_FIELDS, ROOM_OVERLAY, OverlayProfile, OverlayStore
-from room import (RoomError, RoomSession, RoomUnavailable, _LocalRoom, _RoomClient,
+from room import (RoomDNSUnavailable, RoomError, RoomSession, _LocalRoom, _RoomClient,
                   gauge_percent, parse_code, post_json, room_connection)
 
 
@@ -67,7 +67,7 @@ class RoomTest(unittest.TestCase):
                 b'{"Status":3}',
                 b'{"Status":0,"Answer":[{"type":1,"data":"104.16.133.229","TTL":30}]}',
             ]
-            with self.assertRaisesRegex(RoomUnavailable, "Tunneladresse per DNS"):
+            with self.assertRaisesRegex(RoomDNSUnavailable, "Tunneladresse per DNS"):
                 post_json(connection, "/ready", {"secret": address.secret})
             for _ in range(2):
                 connection.connect()
@@ -79,6 +79,20 @@ class RoomTest(unittest.TestCase):
                  headers={"Accept": "application/dns-json"})
             for record_type in (1, 28, 1)
         ])
+
+    def test_guest_retries_when_tunnel_dns_is_temporarily_unavailable(self):
+        room = _LocalRoom(internet=True)
+        self.addCleanup(room.close)
+        client = _RoomClient(room.code, "Gast")
+        code = f"NET.harbor-team-demo.{room.secret}"
+        with patch("room._RoomClient", side_effect=[RoomDNSUnavailable("DNS unavailable"), client]) as join:
+            guest = RoomSession("Gast", code)
+            try:
+                wait_for(lambda: guest.snapshot().code == code)
+                self.assertEqual(join.call_count, 2)
+                self.assertFalse(guest.snapshot().error)
+            finally:
+                guest.close(wait=True)
 
     def test_consent_and_leave(self):
         host = RoomSession("Gastgeber")

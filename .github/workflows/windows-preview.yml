@@ -37,7 +37,7 @@ jobs:
             throw "Unexpected Cloudflare executable hash"
           }
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/cloudflare/cloudflared/$version/LICENSE" -OutFile "LICENSE-cloudflared.txt"
-      - name: Test Internet room after a Windows DNS failure
+      - name: Test opening and joining an Internet room with a Windows DNS failure
         timeout-minutes: 3
         env:
           PYTHONPATH: "."
@@ -119,7 +119,7 @@ jobs:
           cat > notes.md <<EOF
           Portable Windows-Testversion für Star Citizen. Lade unter **Assets** die Windows-ZIP herunter, entpacke den gesamten Ordner und starte **Telemetrie Helfer.exe**.
 
-          Der Helfer fragt bei einem DNS-Fehler den temporären Tunnelnamen zusätzlich über Cloudflare per HTTPS ab. Raumöffnung und Beitritt werden mit einem simulierten Windows-DNS-Fehler getestet. Die SHA-256-Prüfsumme steht in **SHA256SUMS.txt**.
+          Der Helfer fragt bei einem DNS-Fehler den temporären Tunnelnamen zusätzlich über Cloudflare per HTTPS ab. Der Beitritt wird bei einem vorübergehenden DNS-Fehler erneut versucht. Der Windows-Test prüft Raumöffnung und Beitritt mit einem simulierten DNS-Ausfall. Die SHA-256-Prüfsumme steht in **SHA256SUMS.txt**.
 
           Quellstand $GITHUB_SHA
           EOF

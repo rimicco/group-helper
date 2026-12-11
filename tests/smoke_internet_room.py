@@ -6,7 +6,7 @@ from time import monotonic, sleep
 from unittest.mock import patch
 
 from internet_tunnel import TUNNEL_DOMAIN
-from room import RoomSession
+from room import INTERNET_JOIN_DNS_SECONDS, RoomSession
 
 
 def wait_for(session, predicate, seconds):
@@ -26,8 +26,9 @@ def main():
     guest = None
     try:
         invited = wait_for(host, lambda state: state.code.startswith("NET."), 115)
+        print("Internet-Raum geoeffnet. Testgast tritt bei.", flush=True)
         guest = RoomSession("Test-Gast", invited.code)
-        wait_for(guest, lambda state: len(state.members) == 2, 12)
+        wait_for(guest, lambda state: len(state.members) == 2, INTERNET_JOIN_DNS_SECONDS + 15)
         host.update(True, True, 67, "downed")
         state = wait_for(guest, lambda state: any(row.health == 67 and row.status == "downed"
                                                   for row in state.members if not row.own), 5)
@@ -41,6 +42,11 @@ def main():
         host.update(False, True, 67, "downed")
         wait_for(guest, lambda state: len(state.members) == 2 and
                  all(row.health is None and row.status is None for row in state.members), 7)
+    except AssertionError:
+        problem = host.snapshot().error
+        if problem:
+            print(f"Test-Gastgeber meldet {problem}", flush=True)
+        raise
     finally:
         if guest is not None:
             guest.close(wait=True)
