@@ -62,3 +62,4 @@ py -3.12 group_helper.py
 - **11.12.2026** · Aufklappbaren Telemetriebaum mit Einzelauswahl und austauschbarem Descriptor-Set ergänzt.
 - **11.12.2026** · Größere Kästchen mit mehr Innenabstand und höherem Kontrast für die Feldauswahl ergänzt.
 - **11.12.2026** · Verbindung direkt über Loopback hergestellt und fehlenden TCP-Listener, fehlende RPC-Methode und offenen Port mit gRPC-Fehler getrennt gemeldet.
+- **11.12.2026** · Windows-Verbindungstest auf LIVE bestätigt. Nach Aktivierung der Spieltelemetrie meldete der Helfer **Stream verbunden**. Die Anzeige der einzelnen Felder wurde in diesem Test noch nicht bestätigt.
