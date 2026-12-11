@@ -2,17 +2,24 @@
 
 Portabler Gruppenhelfer für Star Citizen. Ziel ist ein gemeinsames Fenster für freigegebene Telemetrie wie Gesundheit und Sauerstoff unter Windows und Linux. Jeder sendende Mitspieler soll seine eigenen Werte per Helfer teilen können. Zuschauer sollen dem Raum auch ohne laufendes Spiel beitreten können.
 
-## Aktueller Stand
+## Windows-Desktopclient
 
-Die [HTML-Vorschau](SC-Gruppenraum.html) herunterladen und lokal im Browser öffnen. Mit `DEMO42` beitreten oder über **Raum öffnen** einen Demo-Code erzeugen. Die Vorschau simuliert die Verbindung und die Spieldaten im aktuellen Fenster. Die JavaScript-Syntax wurde geprüft. Ein vollständiger Browsertest steht aus.
+1. Unter [Actions → Windows portable](https://github.com/rimicco/group-helper/actions/workflows/windows.yml) den letzten erfolgreichen Lauf öffnen.
+2. Das Artefakt **group-helper-windows-x64** herunterladen und entpacken. Für das private Repository ist die Anmeldung bei GitHub erforderlich.
+3. **group-helper.exe** starten und **Telemetrieabfrage von Star Citizen aktivieren** anhaken.
 
-## Start unter Windows
+Der Desktopclient liest Gesundheit und Sauerstoff des eigenen Charakters über den lokalen gRPC-Telemetriestream auf `127.0.0.1:2942`. Die Anzeige aktualisiert sich bei eintreffenden Charakterdaten und leert sich bei Verbindungsverlust. Senden und Empfangen werden mit dem Gruppendienst freigeschaltet.
 
-1. Das Repository über **Code → Download ZIP** herunterladen und vollständig entpacken.
-2. `Start-Group-Helper.cmd` im entpackten Ordner doppelklicken. Der Starter öffnet die Vorschau nach Möglichkeit in einem eigenen Microsoft-Edge-Fenster. Falls Edge nicht gefunden wird oder der Startaufruf fehlschlägt, verwendet er den Standardbrowser.
-3. Mit `DEMO42` beitreten oder **Raum öffnen** wählen.
+Falls der Stream in 4.10.3 LIVE nicht erreichbar ist, den RSI Launcher vollständig beenden, in PowerShell `setx GRPC_CLIENT_SERVER_ENABLED true` ausführen und anschließend Launcher und Spiel neu starten. Die Unterstützung in 5.0 hängt vom jeweiligen Spielbuild ab. Community-Referenzen sind [SC Telemetry Deck](https://github.com/Sokren/sc-telemetry-deck) und die [Beschreibung des Protobuf-Formats](https://gist.github.com/zolij/5191b9c4ca28c6b476bb679dca34e2a9).
 
-Die HTML-Datei muss im selben Ordner wie der Starter liegen. Die Vorschau benötigt keine zusätzliche Installation und keine Administratorrechte. Der Start auf einem Windows-System steht noch zur Prüfung aus.
+### Aus dem Quellcode starten
+
+Mit Python 3.12 und Tkinter im Repository-Ordner ausführen.
+
+```powershell
+py -3.12 -m pip install -r requirements.txt
+py -3.12 group_helper.py
+```
 
 ## Designentscheidungen
 
@@ -34,4 +41,5 @@ Die HTML-Datei muss im selben Ordner wie der Starter liegen. Die Vorschau benöt
 ## Entwicklungsverlauf
 
 - **11.12.2026** · Verbindungsablauf und Standardwerte festgelegt. Klickbare Vorschau mit simulierten Gruppendaten erstellt. Die lokale Telemetrieabfrage als dritten Schalter ergänzt.
+- **11.12.2026** · Windows-Desktopclient mit lokalem gRPC-Leser hinzugefügt. gRPC-Integration mit einem lokalen Testserver geprüft. Die bisherigen HTML- und CMD-Dateien dokumentieren den frühen Entwurf.
 - **11.12.2026** · Windows-Starter für die lokale Vorschau ergänzt.
