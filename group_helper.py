@@ -1,20 +1,23 @@
 """Desktop window for individually selected Star Citizen telemetry fields."""
 
 import json
-from threading import Lock
+from subprocess import SubprocessError
+import sys
+from threading import Lock, Thread
 from time import monotonic
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from telemetry import ADDRESS, MISSING, STALE_AFTER, TelemetryReader, catalog, field_value
+from telemetry import (
+    ADDRESS, CHECK_SECONDS, MISSING, STALE_AFTER, VITAL_FIELDS, TelemetryCheck, TelemetryReader,
+    catalog, enable_live_telemetry, field_value, live_setting_status, port_error,
+)
 
 GROUP_NAMES = {
     "header": "Frame-Kopf", "actor": "Charakter", "vehicle": "Fahrzeug",
     "weapons": "Waffen", "events": "Ereignisse", "force_feedback": "Force Feedback",
     "turret": "Geschützturm", "game": "Spiel",
 }
-DEFAULT_FIELDS = {"actor.vitals.health.current", "actor.vitals.health.max",
-                  "actor.vitals.oxygen.current", "actor.vitals.oxygen.max"}
 
 
 def display(value):
@@ -53,6 +56,10 @@ class GroupHelper(ttk.Frame):
         self.lock = Lock()
         self.snapshot = {}
         self.connection = "Telemetrieabfrage deaktiviert"
+        self.query_enabled = False
+        self.check = None
+        self.check_timer = None
+        self.activation_message = None
         self.fields = {}
         self.enabled = set()
 
@@ -70,7 +77,20 @@ class GroupHelper(ttk.Frame):
         ttk.Checkbutton(self, text="Eigene Telemetrie senden", state="disabled").pack(anchor="w")
         ttk.Checkbutton(self, text="Telemetrie der Gruppe empfangen", state="disabled").pack(anchor="w")
         self.status = tk.StringVar()
-        ttk.Label(self, textvariable=self.status).pack(anchor="w", pady=(8, 12))
+        ttk.Label(self, textvariable=self.status, wraplength=530).pack(anchor="w", pady=(8, 4))
+
+        actions = ttk.Frame(self)
+        actions.pack(anchor="w", pady=(0, 6))
+        self.check_button = ttk.Button(actions, text="Telemetrie testen", command=self.start_check)
+        self.check_button.pack(side="left")
+        self.activation_button = None
+        if sys.platform == "win32":
+            self.activation_button = ttk.Button(
+                actions, text="LIVE-Telemetrie aktivieren", command=self.activate_live,
+            )
+            self.activation_button.pack(side="left", padx=(8, 0))
+        self.notice = tk.StringVar()
+        ttk.Label(self, textvariable=self.notice, wraplength=530).pack(anchor="w", pady=(0, 6))
 
         ttk.Label(self, text="Telemetriefelder", font=("Segoe UI", 12, "bold")).pack(anchor="w")
         ttk.Label(self, text="Gruppe aufklappen. Kästchen anklicken oder Feld auswählen und Leertaste drücken.").pack(
@@ -113,7 +133,7 @@ class GroupHelper(ttk.Frame):
             leaf = path[-1]
             key = f"{parent}.{leaf.name}" if parent else leaf.name
             self.fields[key] = path
-            checked = key in DEFAULT_FIELDS
+            checked = key in VITAL_FIELDS
             if checked:
                 self.enabled.add(key)
             self.tree.insert(parent, "end", iid=key, text=leaf.name, image=self.checkbox_images[checked],
@@ -149,30 +169,93 @@ class GroupHelper(ttk.Frame):
 
     def toggle_reader(self):
         with self.lock:
+            self.query_enabled = self.query.get()
+            self.snapshot.clear()
+        self.sync_reader()
+        self.render()
+
+    def sync_reader(self):
+        reading_required = self.query_enabled or self.check is not None
+        if reading_required == (self.reader is not None):
+            return
+        with self.lock:
             self.generation += 1
             generation = self.generation
             self.snapshot.clear()
-            self.connection = "Verbinde mit Star Citizen …" if self.query.get() else "Telemetrieabfrage deaktiviert"
-        if self.reader is not None:
+            self.connection = "Verbinde mit Star Citizen …" if reading_required else "Telemetrieabfrage deaktiviert"
+        if not reading_required:
             self.reader.close()
             self.reader = None
-        if self.query.get():
-            def publish(status, frame):
-                with self.lock:
-                    if generation != self.generation:
-                        return
-                    self.connection = status
-                    if frame is None:
-                        self.snapshot.clear()
-                        return
+            return
+
+        def publish(status, frame):
+            with self.lock:
+                if generation != self.generation:
+                    return
+                self.connection = status
+                if frame is None:
+                    self.snapshot.clear()
+                    return
+                if self.check is not None:
+                    self.check.observe(frame)
+                if self.query_enabled:
                     now = monotonic()
                     for key in self.enabled:
                         value = field_value(frame, self.fields[key])
                         if value is not MISSING:
                             self.snapshot[key] = (now, value)
 
-            self.reader = TelemetryReader(self.response_type, publish)
+        self.reader = TelemetryReader(self.response_type, publish)
+
+    def set_diagnostic_controls(self, busy):
+        state = ["disabled" if busy else "!disabled"]
+        self.check_button.state(state)
+        if self.activation_button is not None:
+            self.activation_button.state(state)
+
+    def start_check(self):
+        check = TelemetryCheck(self.fields)
+        with self.lock:
+            self.check = check
+        self.set_diagnostic_controls(True)
+        self.notice.set(f"Telemetrietest läuft ({CHECK_SECONDS} Sekunden) …")
+        self.sync_reader()
+
+        def probe():
+            results = (port_error(), live_setting_status())
+            with self.lock:
+                check.probe = results
+
+        Thread(target=probe, daemon=True).start()
+        self.check_timer = self.after(CHECK_SECONDS * 1000, self.finish_check)
+
+    def finish_check(self):
+        self.check_timer = None
+        with self.lock:
+            check = self.check
+            connection = self.connection
+            self.check = None
+        self.sync_reader()
         self.render()
+        self.set_diagnostic_controls(False)
+        self.notice.set("")
+        messagebox.showinfo("Telemetrietest", check.report(connection), parent=self.window)
+
+    def activate_live(self):
+        self.set_diagnostic_controls(True)
+        self.notice.set("LIVE-Einstellung wird für dein Windows-Konto gespeichert …")
+
+        def activate():
+            try:
+                enable_live_telemetry()
+            except (OSError, SubprocessError):
+                message = "Windows konnte die LIVE-Einstellung nicht bestätigen."
+            else:
+                message = "LIVE-Telemetrie aktiviert. Beende Spiel und RSI Launcher vollständig und starte beide neu."
+            with self.lock:
+                self.activation_message = message
+
+        Thread(target=activate, daemon=True).start()
 
     def render(self):
         now = monotonic()
@@ -180,12 +263,13 @@ class GroupHelper(ttk.Frame):
             readings = self.snapshot.copy()
             enabled = self.enabled.copy()
             status = self.connection
+            query_enabled = self.query_enabled
         self.status.set(f"{status} · {ADDRESS} · {len(enabled)}/{len(self.fields)} Felder")
         for key in self.fields:
             if key not in enabled:
                 output = "Aus"
             else:
-                output = "Abfrage aus" if self.reader is None else "Keine aktuellen Daten"
+                output = "Keine aktuellen Daten" if query_enabled else "Abfrage aus"
                 if key in readings:
                     timestamp, value = readings[key]
                     if now - timestamp <= STALE_AFTER:
@@ -195,10 +279,18 @@ class GroupHelper(ttk.Frame):
 
     def refresh(self):
         self.render()
+        with self.lock:
+            activation_message = self.activation_message
+            self.activation_message = None
+        if activation_message is not None:
+            self.notice.set(activation_message)
+            self.set_diagnostic_controls(False)
         self.timer = self.after(150, self.refresh)
 
     def close(self):
         self.after_cancel(self.timer)
+        if self.check_timer is not None:
+            self.after_cancel(self.check_timer)
         if self.reader is not None:
             self.reader.close()
         self.window.destroy()
