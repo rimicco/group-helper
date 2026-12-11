@@ -8,8 +8,10 @@ from time import monotonic
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from group_room import GroupRoom
+from room import gauge_percent
 from telemetry import (
-    ADDRESS, CHECK_SECONDS, MISSING, STALE_AFTER, VITAL_FIELDS, TelemetryCheck, TelemetryReader,
+    ADDRESS, CHECK_SECONDS, MISSING, STALE_AFTER, VITAL_FIELDS, VITAL_SIGN_PATHS, TelemetryCheck, TelemetryReader,
     catalog, enable_live_telemetry, field_value, live_setting_status, port_error,
 )
 
@@ -57,25 +59,26 @@ class GroupHelper(ttk.Frame):
         self.snapshot = {}
         self.connection = "Telemetrieabfrage deaktiviert"
         self.query_enabled = False
+        self.room_needs_vitals = False
         self.check = None
         self.check_timer = None
         self.activation_message = None
+        self.live_setup_done = live_setting_status() == "aktiviert"
+        self.live_setup_notice = False
         self.fields = {}
         self.enabled = set()
 
-        window.title("group-helper · Star Citizen")
-        window.geometry("870x620")
-        window.minsize(610, 430)
+        window.title("Telemetrie Helfer · Star Citizen")
+        window.geometry("870x650")
+        window.minsize(630, 475)
         window.protocol("WM_DELETE_WINDOW", self.close)
 
         ttk.Label(self, text="Verbindung", font=("Segoe UI", 18, "bold")).pack(anchor="w")
         self.query = tk.BooleanVar(value=False)
         ttk.Checkbutton(
-            self, text="Telemetrieabfrage von Star Citizen aktivieren",
+            self, text="Eigene Spieldaten lokal lesen",
             variable=self.query, command=self.toggle_reader,
         ).pack(anchor="w", pady=(8, 0))
-        ttk.Checkbutton(self, text="Eigene Telemetrie senden", state="disabled").pack(anchor="w")
-        ttk.Checkbutton(self, text="Telemetrie der Gruppe empfangen", state="disabled").pack(anchor="w")
         self.status = tk.StringVar()
         ttk.Label(self, textvariable=self.status, wraplength=530).pack(anchor="w", pady=(8, 4))
 
@@ -86,17 +89,22 @@ class GroupHelper(ttk.Frame):
         self.activation_button = None
         if sys.platform == "win32":
             self.activation_button = ttk.Button(
-                actions, text="LIVE-Telemetrie aktivieren", command=self.activate_live,
+                actions, text="LIVE erstmalig einrichten", command=self.activate_live,
             )
-            self.activation_button.pack(side="left", padx=(8, 0))
         self.notice = tk.StringVar()
         ttk.Label(self, textvariable=self.notice, wraplength=530).pack(anchor="w", pady=(0, 6))
 
-        ttk.Label(self, text="Telemetriefelder", font=("Segoe UI", 12, "bold")).pack(anchor="w")
-        ttk.Label(self, text="Gruppe aufklappen. Kästchen anklicken oder Feld auswählen und Leertaste drücken.").pack(
+        tabs = ttk.Notebook(self)
+        tabs.pack(fill="both", expand=True)
+        self.group = GroupRoom(tabs)
+        tabs.add(self.group, text="Gruppenraum")
+        telemetry_tab = ttk.Frame(tabs, padding=12)
+        tabs.add(telemetry_tab, text="Telemetriefelder")
+
+        ttk.Label(telemetry_tab, text="Gruppe aufklappen. Kästchen anklicken oder Feld auswählen und Leertaste drücken.").pack(
             anchor="w", pady=(2, 6)
         )
-        panel = ttk.Frame(self)
+        panel = ttk.Frame(telemetry_tab)
         panel.pack(fill="both", expand=True)
         panel.rowconfigure(0, weight=1)
         panel.columnconfigure(0, weight=1)
@@ -200,7 +208,10 @@ class GroupHelper(ttk.Frame):
                     self.check.observe(frame)
                 if self.query_enabled:
                     now = monotonic()
-                    for key in self.enabled:
+                    keys = self.enabled | VITAL_FIELDS if self.room_needs_vitals else self.enabled
+                    for key in keys:
+                        if key not in self.fields:
+                            continue
                         value = field_value(frame, self.fields[key])
                         if value is not MISSING:
                             self.snapshot[key] = (now, value)
@@ -218,6 +229,7 @@ class GroupHelper(ttk.Frame):
         with self.lock:
             self.check = check
         self.set_diagnostic_controls(True)
+        self.live_setup_notice = False
         self.notice.set(f"Telemetrietest läuft ({CHECK_SECONDS} Sekunden) …")
         self.sync_reader()
 
@@ -249,11 +261,11 @@ class GroupHelper(ttk.Frame):
             try:
                 enable_live_telemetry()
             except (OSError, SubprocessError):
-                message = "Windows konnte die LIVE-Einstellung nicht bestätigen."
+                result = (False, "Windows konnte die LIVE-Einstellung nicht bestätigen.")
             else:
-                message = "LIVE-Telemetrie aktiviert. Beende Spiel und RSI Launcher vollständig und starte beide neu."
+                result = (True, "Windows-Einstellung gespeichert. Starte Spiel und Launcher neu, falls der Stream fehlt.")
             with self.lock:
-                self.activation_message = message
+                self.activation_message = result
 
         Thread(target=activate, daemon=True).start()
 
@@ -277,14 +289,46 @@ class GroupHelper(ttk.Frame):
             if self.tree.set(key, "value") != output:
                 self.tree.set(key, "value", output)
 
+    def room_values(self):
+        now = monotonic()
+        with self.lock:
+            self.room_needs_vitals = self.group.session is not None
+            local_query = self.query_enabled
+            measurements = self.snapshot.copy() if self.room_needs_vitals and local_query else {}
+
+        def fresh(key):
+            seen, value = measurements.get(key, (float("-inf"), None))
+            return value if now - seen <= STALE_AFTER else None
+
+        health, oxygen = (
+            gauge_percent(fresh(f"{path}.current"), fresh(f"{path}.max"))
+            for path in VITAL_SIGN_PATHS.values()
+        )
+        return health, oxygen, local_query
+
     def refresh(self):
         self.render()
+        self.group.refresh(*self.room_values())
         with self.lock:
             activation_message = self.activation_message
             self.activation_message = None
+            connected = self.connection == "Stream verbunden"
         if activation_message is not None:
-            self.notice.set(activation_message)
+            success, text = activation_message
+            self.live_setup_done |= success
+            self.live_setup_notice = success
+            self.notice.set(text)
             self.set_diagnostic_controls(False)
+        if connected and self.live_setup_notice:
+            self.notice.set("")
+            self.live_setup_notice = False
+        if self.activation_button is not None:
+            show_setup = not (connected or self.live_setup_done)
+            visible = bool(self.activation_button.winfo_manager())
+            if show_setup and not visible:
+                self.activation_button.pack(side="left", padx=(8, 0))
+            elif visible and not show_setup:
+                self.activation_button.pack_forget()
         self.timer = self.after(150, self.refresh)
 
     def close(self):
@@ -293,6 +337,8 @@ class GroupHelper(ttk.Frame):
             self.after_cancel(self.check_timer)
         if self.reader is not None:
             self.reader.close()
+        if self.group.session is not None:
+            self.group.session.close()
         self.window.destroy()
 
 
