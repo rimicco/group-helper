@@ -4,11 +4,14 @@ from dataclasses import dataclass
 import tkinter as tk
 from tkinter import ttk
 
+from overlay_window import WINDOWS, move_window, set_click_through
 from room import RoomError, RoomSession
 
 SURFACE = "#101a29"
 CARD = "#192738"
 TRACK = "#26384d"
+TRANSPARENCY_KEY = "#ff00ff"
+OVERLAY_OPACITY = 0.86
 TEXT = "#f0f5fc"
 MUTED = "#a7b9ce"
 HEALTH_COLOR = "#246857"
@@ -57,36 +60,79 @@ class GroupDisplay(tk.Toplevel):
     def __init__(self, parent, compact):
         super().__init__(parent)
         self.compact = compact
+        self.moving = False
+        self.drag_origin = None
+        self.surface = TRANSPARENCY_KEY if compact and WINDOWS else SURFACE
         self.title("Telemetrie Helfer · Kompakt" if compact else "Telemetrie Helfer · Zweitmonitor")
         self.geometry("430x240+36+80" if compact else "800x530")
         min_width, min_height = (410, 160) if compact else (540, 260)
         self.minsize(min_width, min_height)
         if compact:
+            self.overrideredirect(True)
+            if WINDOWS:
+                self.attributes("-transparentcolor", TRANSPARENCY_KEY)
+            self.attributes("-alpha", OVERLAY_OPACITY)
             self.attributes("-topmost", True)
-        self.configure(bg=SURFACE)
+            self.bind("<Map>", self.on_map)
+            self.bind("<ButtonPress-1>", self.start_drag)
+            self.bind("<B1-Motion>", self.drag)
+            self.bind("<ButtonRelease-1>", self.end_drag)
+        self.configure(bg=self.surface)
         self.rows = {}
         self.caption = tk.StringVar(master=self)
-        title = tk.Frame(self, bg=SURFACE)
-        title.pack(fill="x", padx=12, pady=(10, 8))
-        tk.Label(title, text="Gruppe", bg=SURFACE, fg=TEXT,
-                 font=("Segoe UI", 13 if compact else 23, "bold")).pack(anchor="w")
-        tk.Label(title, textvariable=self.caption, bg=SURFACE, fg=MUTED,
-                 font=("Segoe UI", 9 if compact else 11)).pack(anchor="w")
+        title_background = CARD if compact else SURFACE
+        title = tk.Frame(self, bg=title_background, padx=6 if compact else 0)
+        if compact:
+            title.pack(anchor="w", padx=4, pady=(4, 5))
+        else:
+            title.pack(fill="x", padx=12, pady=(10, 8))
+        self.heading = tk.StringVar(master=self, value="Gruppe")
+        tk.Label(title, textvariable=self.heading, bg=title_background, fg=TEXT,
+                 font=("Segoe UI", 10 if compact else 23, "bold")).pack(
+            side="left" if compact else "top", anchor="w", padx=(0, 6) if compact else 0,
+        )
+        tk.Label(title, textvariable=self.caption, bg=title_background, fg=MUTED,
+                 font=("Segoe UI", 9 if compact else 11)).pack(side="left" if compact else "top", anchor="w")
 
-        panel = tk.Frame(self, bg=SURFACE)
-        panel.pack(fill="both", expand=True, padx=12, pady=(0, 12))
-        self.canvas = tk.Canvas(panel, bg=SURFACE, highlightthickness=0)
-        scroll = ttk.Scrollbar(panel, orient="vertical", command=self.canvas.yview)
-        scroll.pack(side="right", fill="y")
+        panel = tk.Frame(self, bg=self.surface)
+        panel.pack(fill="both", expand=True, padx=4 if compact else 12, pady=(0, 12))
+        self.canvas = tk.Canvas(panel, bg=self.surface, highlightthickness=0, borderwidth=0)
+        if not compact:
+            scroll = ttk.Scrollbar(panel, orient="vertical", command=self.canvas.yview)
+            scroll.pack(side="right", fill="y")
+            self.canvas.configure(yscrollcommand=scroll.set)
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.canvas.configure(yscrollcommand=scroll.set)
-        self.body = tk.Frame(self.canvas, bg=SURFACE)
+        self.body = tk.Frame(self.canvas, bg=self.surface)
         inner = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
         self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(inner, width=event.width))
         self.body.bind("<Configure>", lambda _event: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.bind("<MouseWheel>", self.scroll)
         self.bind("<Button-4>", lambda _event: self.canvas.yview_scroll(-1, "units"))
         self.bind("<Button-5>", lambda _event: self.canvas.yview_scroll(1, "units"))
+
+    def on_map(self, event):
+        if event.widget is self:
+            set_click_through(self, not self.moving)
+
+    def set_moving(self, moving):
+        self.moving = moving
+        self.drag_origin = None
+        self.heading.set("Zum Verschieben ziehen" if moving else "Gruppe")
+        self.configure(cursor="fleur" if moving else "")
+        if self.winfo_ismapped():
+            set_click_through(self, not moving)
+
+    def start_drag(self, event):
+        if self.moving:
+            self.drag_origin = (event.x_root, event.y_root, self.winfo_rootx(), self.winfo_rooty())
+
+    def drag(self, event):
+        if self.drag_origin is not None:
+            mouse_x, mouse_y, left, top = self.drag_origin
+            move_window(self, left + event.x_root - mouse_x, top + event.y_root - mouse_y)
+
+    def end_drag(self, _event):
+        self.drag_origin = None
 
     def scroll(self, event):
         if event.delta:
@@ -111,9 +157,10 @@ class GroupDisplay(tk.Toplevel):
 
     def make_row(self, name):
         compact = self.compact
-        card = tk.Frame(self.body, bg=CARD, padx=8 if compact else 15, pady=5 if compact else 12)
+        card = tk.Frame(self.body, bg=self.surface if compact else CARD, padx=0 if compact else 15,
+                        pady=0 if compact else 12)
         card.pack(fill="x", pady=(0, 5 if compact else 10))
-        details = tk.Frame(card, bg=CARD)
+        details = tk.Frame(card, bg=CARD, padx=6 if compact else 0)
         details.grid(row=0, column=0, columnspan=1 if compact else 2, sticky="ew")
         tk.Label(details, text=name, bg=CARD, fg=TEXT,
                  font=("Segoe UI", 10 if compact else 16, "bold")).pack(anchor="w")
@@ -177,11 +224,12 @@ class GroupRoom(ttk.Frame):
 
         views = ttk.Frame(self)
         views.pack(fill="x", pady=(0, 8))
-        self.compact_button = ttk.Button(views, text="Kompakt · über dem Spiel",
-                                         command=lambda: self.open_display(True))
+        self.compact_button = ttk.Button(views, text="Kompakt einblenden", command=self.toggle_compact)
+        self.move_button = ttk.Button(views, text="Overlay verschieben", command=self.toggle_move)
         self.monitor_button = ttk.Button(views, text="Ansicht für zweiten Monitor",
                                          command=lambda: self.open_display(False))
         self.compact_button.pack(side="left", padx=(0, 6))
+        self.move_button.pack(side="left", padx=(0, 6))
         self.monitor_button.pack(side="left")
 
         roster = ttk.Frame(self)
@@ -217,6 +265,10 @@ class GroupRoom(ttk.Frame):
         self.connected = False
         self.status.set(reason)
         self.clipboard_notice.set("")
+        compact = self.visible_compact()
+        if compact is not None:
+            compact.set_moving(False)
+            compact.withdraw()
         self.apply_button_state()
         self.render_rows([])
 
@@ -229,6 +281,11 @@ class GroupRoom(ttk.Frame):
         self.leave_button.state(["!disabled" if in_session else "disabled"])
         for widget in (self.copy_button, self.compact_button, self.monitor_button):
             widget.state(["!disabled" if self.connected else "disabled"])
+        compact = self.visible_compact()
+        self.compact_button.configure(text="Kompakt ausblenden" if compact is not None else "Kompakt einblenden")
+        self.move_button.state(["!disabled" if compact is not None else "disabled"])
+        self.move_button.configure(text="Position bestätigen" if compact is not None and compact.moving
+                                   else "Overlay verschieben")
 
     def copy_code(self):
         self.clipboard_clear()
@@ -244,6 +301,28 @@ class GroupRoom(ttk.Frame):
         else:
             display.deiconify()
         display.lift()
+        self.apply_button_state()
+
+    def visible_compact(self):
+        display = self.windows.get(True)
+        if display is not None and display.winfo_exists() and display.state() != "withdrawn":
+            return display
+        return None
+
+    def toggle_compact(self):
+        display = self.visible_compact()
+        if display is None:
+            self.open_display(True)
+        else:
+            display.set_moving(False)
+            display.withdraw()
+            self.apply_button_state()
+
+    def toggle_move(self):
+        display = self.visible_compact()
+        if display is not None:
+            display.set_moving(not display.moving)
+            self.apply_button_state()
 
     def display_caption(self):
         if not self.connected:
