@@ -4,9 +4,9 @@ Portabler Gruppenhelfer für Star Citizen. Der Gruppenraum verteilt HP und Leben
 
 ## Windows-Desktopclient
 
-1. Unter [Actions → Windows portable](https://github.com/rimicco/group-helper/actions/workflows/windows.yml) den letzten erfolgreichen Lauf öffnen.
-2. Das Artefakt **telemetrie-helfer-windows-x64** herunterladen und entpacken. Für das private Repository ist die Anmeldung bei GitHub erforderlich.
-3. **Telemetrie Helfer.exe** starten und **Eigene Spieldaten lokal lesen** anhaken.
+1. Bei GitHub mit einem Konto anmelden, das Zugriff auf das private Repository hat. Die aktuelle Testversion steht unter [Releases](https://github.com/rimicco/group-helper/releases).
+2. Unter **Assets** die **telemetrie-helfer-windows-x64.zip** herunterladen und vollständig entpacken. Die SHA-256-Prüfsumme steht in **SHA256SUMS.txt**.
+3. Im entpackten Ordner **Telemetrie Helfer.exe** starten und **Eigene Spieldaten lokal lesen** anhaken.
 
 Der Desktopclient nutzt den lokalen gRPC-Telemetriestream auf `127.0.0.1:2942`. Der Telemetriebaum enthält 179 Einzelpfade aus dem beigefügten Schema in acht aufklappbaren Gruppen. Aktiviere jedes Feld per Klick auf das Kästchen neben dem Feldnamen oder mit der Leertaste. Gesundheit und Sauerstoff sind mit ihren Rohwerten für Ist und Maximum vorausgewählt. Wiederholte Werte werden als Listen angezeigt. Doppelklick auf einen Wert öffnet die vollständige Anzeige.
 
@@ -90,3 +90,4 @@ py -3.12 group_helper.py
 - **11.12.2026** · Kompaktansicht rahmenlos und unter Windows transparent gestaltet. Verschieben, Position bestätigen und Ein-/Ausblenden sind im Gruppenraum steuerbar.
 - **11.12.2026** · Mehrere konfigurierbare Overlays mit Vorlagen, Rahmen, Beschriftung, Deckkraft und scrollbaren Details ergänzt. Die Raumfreigabe auf HP und Lebensstatus beschränkt.
 - **11.12.2026** · Internet-Raum mit temporärem HTTPS-Tunnel, Einladungsprüfung und Verbindungsstatus hinzugefügt. Der Windows-Download liefert die geprüfte Cloudflare-Komponente mit.
+- **11.12.2026** · Portables Windows-Ordnerpaket als privater GitHub-Release veröffentlicht. Der Release-Workflow testet den Build, prüft das ZIP mit ClamAV und legt die SHA-256-Prüfsumme bei.
