@@ -23,6 +23,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt "pyinstaller>=6,<7"
+      - name: Check LIVE activation on Windows
+        run: python -c "from telemetry import enable_live_telemetry; enable_live_telemetry()"
       - run: python -m PyInstaller --noconfirm --onefile --windowed --name group-helper --add-data "telemetry-schema.b64:." group_helper.py
       - uses: actions/upload-artifact@v4
         with:
