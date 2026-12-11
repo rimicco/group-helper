@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SC-Steuerzentrale · Gruppenraum</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#0b121c;color:#edf4fc;accent-color:#6de2c9}
+*{box-sizing:border-box}body{margin:0}main{max-width:980px;margin:auto;padding:clamp(16px,5vw,55px)}
+header{border-bottom:1px solid #283b50;padding-bottom:22px;margin-bottom:26px}h1{margin:8px 0 0;font-size:2.35rem}h2{margin:0 0 16px;font-size:1.25rem}p{color:#b4c5d7;line-height:1.5}.brand{color:#6de2c9;font-weight:700}.layout{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+section,.card{background:#131f2e;border:1px solid #283b50;border-radius:12px;padding:20px}label{display:block;margin-top:12px}input[type=text]{display:block;width:100%;margin-top:6px;padding:10px;background:#0e1723;border:1px solid #40546a;border-radius:6px;color:inherit;font:inherit}
+fieldset{border:0;padding:0;margin:20px 0}legend{font-weight:700}button{font:inherit;font-weight:650;cursor:pointer;border:1px solid #456079;background:#1b3042;color:inherit;border-radius:7px;padding:9px 12px}button.primary{background:#6de2c9;color:#0b2422;border-color:#6de2c9}.actions{display:flex;flex-wrap:wrap;gap:8px}button:disabled{opacity:.55;cursor:default}small{color:#aebed0}output{display:block;margin-top:12px;min-height:24px}#cards{display:grid;gap:8px}.card{padding:12px;background:#0e1723}.metric{display:grid;grid-template-columns:80px 1fr 52px;align-items:center;gap:6px;font-size:.85rem;margin-top:8px}progress{width:100%;height:8px}.heading{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-bottom:12px}#copy{font-variant-numeric:tabular-nums}#simulation{margin-top:12px}select{font:inherit;max-width:100%}[hidden]{display:none!important}:focus-visible{outline:2px solid #6de2c9;outline-offset:3px}@media(max-width:700px){.layout{grid-template-columns:1fr}}
+</style>
+<main>
+<header><span class="brand">SC-Steuerzentrale</span><h1>Gruppenraum</h1><p>Interaktive Vorschau mit simulierten Spieldaten</p></header>
+<div class="layout">
+<section aria-labelledby="connection">
+<h2 id="connection">Verbindung</h2>
+<form id="form">
+<label>Anzeigename<input id="name" type="text" value="Rimicco" maxlength="24" required></label>
+<label>Raumcode<input id="code" type="text" placeholder="z. B. DEMO42" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+<fieldset><legend>Telemetrie</legend>
+<label><input id="send" type="checkbox"> Eigene Telemetrie senden</label>
+<label><input id="receive" type="checkbox" checked> Telemetrie der Gruppe empfangen</label>
+</fieldset>
+<div class="actions"><button class="primary" id="join">Beitreten</button><button type="button" id="open">Raum öffnen</button></div>
+<output id="status" role="status"></output>
+</form>
+</section>
+<section aria-labelledby="group">
+<div class="heading"><h2 id="group">Gruppe</h2><button type="button" id="copy" hidden></button></div>
+<div id="empty"><p>Öffne einen Raum oder tritt mit <strong>DEMO42</strong> bei.</p><small>Raumcodes gelten in dieser Vorschau nur im aktuellen Fenster.</small></div>
+<div id="room" hidden>
+<div id="cards"></div>
+<div id="simulation"><label>Eigene Spieldaten <select id="source"><option value="live">Live simulieren</option><option value="waiting">Wartet auf Spieldaten</option><option value="zero">0 % Gesundheit</option><option value="missing">Sauerstoff fehlt</option></select></label></div>
+<p><button type="button" id="leave">Raum verlassen</button></p>
+</div>
+</section>
+</div>
+</main>
+<script>
+const elements = Object.fromEntries(
+  [...document.querySelectorAll('[id]')].map(element => [element.id, element])
+);
+const teammates = [
+  {name: 'Nova', state: 'live', hp: 92, oxygen: 78},
+  {name: 'Vega', state: 'live', hp: 64, oxygen: null},
+  {name: 'Atlas', state: 'offline'}
+];
+let activeCode = '';
+const knownCodes = new Set(['DEMO42']);
+
+function metric(label, value) {
+  const row = document.createElement('div');
+  row.className = 'metric';
+  const title = document.createElement('span');
+  title.textContent = label;
+  const bar = document.createElement(value === null ? 'span' : 'progress');
+  if (value !== null) {
+    bar.max = 100;
+    bar.value = value;
+    bar.setAttribute('aria-label', label);
+  }
+  const reading = document.createElement('span');
+  reading.textContent = value === null ? 'Fehlt' : value + ' %';
+  row.append(title, bar, reading);
+  return row;
+}
+
+function card(player, showValues) {
+  const node = document.createElement('article');
+  node.className = 'card';
+  const name = document.createElement('strong');
+  name.textContent = player.name;
+  node.append(name);
+  const caption = document.createElement('div');
+  const status = document.createElement('small');
+  const statuses = {
+    live: showValues ? 'Live · simuliert' : 'Verbunden',
+    waiting: 'Wartet auf Spieldaten',
+    private: 'Teilt keine Telemetrie',
+    offline: 'Offline'
+  };
+  status.textContent = !showValues && player.state !== 'offline' ? 'Verbunden' : statuses[player.state];
+  caption.append(status);
+  node.append(caption);
+  if (showValues && player.state === 'live') {
+    node.append(metric('Gesundheit', player.hp), metric('Sauerstoff', player.oxygen));
+  }
+  return node;
+}
+
+
+function render() {
+  if (!activeCode) return;
+  const send = elements.send.checked;
+  const receive = elements.receive.checked;
+  const source = elements.source.value;
+  const self = {
+    name: elements.name.value.trim() + ' (du)',
+    state: !send ? 'private' : source === 'waiting' ? 'waiting' : 'live',
+    hp: source === 'zero' ? 0 : 100,
+    oxygen: source === 'missing' ? null : 88
+  };
+  elements.cards.replaceChildren(
+    card(self, true),
+    ...teammates.map(player => card(player, receive))
+  );
+  elements.simulation.hidden = !send;
+}
+
+function setRoom(code) {
+  activeCode = code;
+  const connected = Boolean(code);
+  for (const key of ['name', 'code', 'join', 'open']) elements[key].disabled = connected;
+  elements.room.hidden = !connected;
+  elements.empty.hidden = connected;
+  elements.copy.hidden = !connected;
+  elements.copy.textContent = code + ' · Kopieren';
+  elements.status.textContent = connected ? 'Mit Demo-Raum verbunden.' : 'Raum verlassen.';
+  if (connected) elements.code.value = code;
+  else elements.cards.replaceChildren();
+  render();
+}
+
+function checkName() {
+  if (elements.name.value.trim()) return true;
+  elements.status.textContent = 'Bitte gib einen Anzeigenamen ein.';
+  elements.name.focus();
+  return false;
+}
+
+elements.form.addEventListener('submit', event => {
+  event.preventDefault();
+  if (activeCode || !checkName()) return;
+  const code = elements.code.value.trim().toUpperCase();
+  if (!knownCodes.has(code)) {
+    elements.status.textContent = code ? 'Raumcode unbekannt. Probiere DEMO42.' : 'Bitte gib einen Raumcode ein.';
+    elements.code.focus();
+    return;
+  }
+  setRoom(code);
+});
+
+elements.open.addEventListener('click', () => {
+  if (!checkName()) return;
+  let code;
+  do {
+    code = crypto.getRandomValues(new Uint32Array(1))[0]
+      .toString(36).slice(-6).padStart(6, '0').toUpperCase();
+  } while (knownCodes.has(code));
+  knownCodes.add(code);
+  setRoom(code);
+});
+
+elements.leave.addEventListener('click', () => {
+  setRoom('');
+  elements.code.focus();
+});
+
+elements.copy.addEventListener('click', async () => {
+  const code = activeCode;
+  try {
+    await navigator.clipboard.writeText(code);
+    if (activeCode === code) elements.status.textContent = 'Raumcode kopiert.';
+  } catch {
+    if (activeCode === code) elements.status.textContent = 'Raumcode zum manuellen Kopieren: ' + code;
+  }
+});
+
+for (const key of ['send', 'receive', 'source']) elements[key].addEventListener('change', render);
+</script>
+</html>
