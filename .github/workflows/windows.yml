@@ -7,6 +7,9 @@ on:
     paths:
       - group_helper.py
       - telemetry.py
+      - room.py
+      - group_room.py
+      - tests/test_room.py
       - requirements.txt
       - telemetry-schema.b64
       - .github/workflows/windows.yml
@@ -25,9 +28,11 @@ jobs:
       - run: python -m pip install -r requirements.txt "pyinstaller>=6,<7"
       - name: Check LIVE activation on Windows
         run: python -c "from telemetry import enable_live_telemetry; enable_live_telemetry()"
-      - run: python -m PyInstaller --noconfirm --onefile --windowed --name group-helper --add-data "telemetry-schema.b64:." group_helper.py
+      - name: Test rooms and both Windows displays
+        run: python -m unittest discover -s tests -v
+      - run: python -m PyInstaller --noconfirm --onefile --windowed --name "Telemetrie Helfer" --add-data "telemetry-schema.b64:." group_helper.py
       - uses: actions/upload-artifact@v4
         with:
-          name: group-helper-windows-x64
-          path: dist/group-helper.exe
+          name: telemetrie-helfer-windows-x64
+          path: dist/Telemetrie Helfer.exe
           if-no-files-found: error
