@@ -14,17 +14,13 @@ Die Haken steuern die lokale Auswertung. Der Spielclient liefert weiter einen ge
 
 Das gebündelte Schema stammt aus [SC Telemetry Deck](https://github.com/Sokren/sc-telemetry-deck/blob/main/schema/sc_extrait.desc) (Git-Blob `b0e9407b00cf4b6dfbe858c975fa71afd210c21e`, [MPL 2.0](telemetry-schema.LICENSE)). Ein kompatibles binäres Descriptor-Set kann als `telemetry-schema.desc` neben der EXE oder der Python-Datei abgelegt werden. Senden und Empfangen werden mit dem Gruppendienst freigeschaltet.
 
-### Telemetrieverbindung prüfen
+### Telemetrie testen
 
-Bei **4.10.3 LIVE** Star Citizen und den RSI Launcher beenden, auch das Launcher-Symbol im Windows-Infobereich. In PowerShell einmal `setx GRPC_CLIENT_SERVER_ENABLED true` ausführen, dann Launcher und Spiel neu starten und mit einem Charakter ins Spiel laden. Für **5.0 PTU** ist die Verfügbarkeit des lokalen Dienstes vom Build abhängig. Die Community hat für mehrere PTU-Builds einen deaktivierten Dienst gemeldet. In der `Game.log` des laufenden Spielkanals zeigt ein Eintrag mit `Local services server is running` den tatsächlichen Endpunkt. [Community-Dokumentation zur Aktivierung und den PTU-Builds](https://github.com/Sokren/sc-telemetry-deck#1-enable-telemetry-in-star-citizen).
+Bei laufendem Star Citizen im Helfer auf **Telemetrie testen** klicken. Nach fünf Sekunden zeigt der Bericht, ob der TCP-Port erreichbar war, wie viele gRPC-Frames angekommen sind und welche Werte Gesundheit und Sauerstoff geliefert haben. Hat sich ein Wert während der Messung geändert, steht das im Bericht. Gleichbleibende Werte sind gültige Messwerte.
 
-```powershell
-Test-NetConnection 127.0.0.1 -Port 2942 -InformationLevel Quiet
-```
+Der Test verwendet eine bereits laufende Abfrage oder öffnet einen lokalen Stream für die Dauer der Messung. Er prüft Gesundheit und Sauerstoff unabhängig von der Auswahl im Telemetriebaum. Der Zustand der normalen Telemetrieabfrage bleibt erhalten.
 
-- **Kein Dienst am lokalen Telemetrie-Port** bedeutet, dass die lokale TCP-Verbindung abgelehnt wurde.
-- **TCP-Port offen, gRPC-Stream nicht erreichbar** bedeutet, dass TCP antwortet, der gRPC-Aufruf aber fehlschlägt. Im Spiel-Log prüfen, welcher Port zum GameTelemetryService gehört.
-- **Stream verbunden** bedeutet, dass der Helfer Telemetrie-Frames empfängt. Einzelne Felder hängen weiterhin vom Spielzustand und vom Build ab.
+Falls die Windows-Benutzereinstellung für LIVE fehlt, im Helfer **LIVE-Telemetrie aktivieren** wählen. Die Schaltfläche speichert `GRPC_CLIENT_SERVER_ENABLED=true` für dein Windows-Konto. Anschließend Star Citizen und den RSI Launcher vollständig beenden, inklusive des Symbols im Windows-Infobereich. Dann Launcher und LIVE erneut starten und mit einem Charakter ins Spiel laden. Die Verfügbarkeit des lokalen Dienstes auf **5.0 PTU** hängt vom Spielbuild ab. In der `Game.log` zeigt ein Eintrag mit `Local services server is running` den tatsächlichen Endpunkt. [Community-Dokumentation zur Spieltelemetrie](https://github.com/Sokren/sc-telemetry-deck#1-enable-telemetry-in-star-citizen).
 
 Der Helfer verwendet für den lokalen Endpunkt eine direkte Verbindung ohne HTTP-Proxy.
 
@@ -63,3 +59,4 @@ py -3.12 group_helper.py
 - **11.12.2026** · Größere Kästchen mit mehr Innenabstand und höherem Kontrast für die Feldauswahl ergänzt.
 - **11.12.2026** · Verbindung direkt über Loopback hergestellt und fehlenden TCP-Listener, fehlende RPC-Methode und offenen Port mit gRPC-Fehler getrennt gemeldet.
 - **11.12.2026** · Windows-Verbindungstest auf LIVE bestätigt. Nach Aktivierung der Spieltelemetrie meldete der Helfer **Stream verbunden**. Die Anzeige der einzelnen Felder wurde in diesem Test noch nicht bestätigt.
+- **11.12.2026** · Telemetrietest und Aktivierung der Windows-Benutzereinstellung in den Helfer integriert.
