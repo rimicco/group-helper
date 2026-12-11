@@ -52,11 +52,11 @@ jobs:
           PYTHONPATH: "."
         run: python tests/smoke_internet_room.py
       - run: python -m PyInstaller --noconfirm --onefile --windowed --name "Telemetrie Helfer" --add-data "telemetry-schema.b64:." group_helper.py
+      - name: Prepare portable Windows folder
+        shell: pwsh
+        run: Copy-Item -LiteralPath "cloudflared.exe", "LICENSE-cloudflared.txt" -Destination "dist"
       - uses: actions/upload-artifact@v4
         with:
           name: telemetrie-helfer-windows-x64
-          path: |
-            dist/Telemetrie Helfer.exe
-            cloudflared.exe
-            LICENSE-cloudflared.txt
+          path: dist/
           if-no-files-found: error
