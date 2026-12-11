@@ -1,8 +1,8 @@
-"""Private loopback rooms for the desktop helper."""
+"""Room membership and consent over loopback or the temporary HTTPS endpoint."""
 
 from dataclasses import dataclass
 from hmac import compare_digest
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
@@ -11,10 +11,13 @@ from secrets import token_hex, token_urlsafe
 from threading import Event, Lock, Thread
 from time import monotonic
 
+from internet_tunnel import QuickTunnel, TUNNEL_DOMAIN, TUNNEL_LABEL, TunnelError
+
 HOST = "127.0.0.1"
 POLL = 0.4
+INTERNET_POLL = 0.65
 FRESH_FOR = 2.5
-LEAVE_AFTER = 8
+LEAVE_AFTER = 14
 NAME_LENGTH = 24
 MAX_MEMBERS = 32
 LIFE_LABELS = {"alive": "Lebt", "downed": "Kampfunfähig", "dead": "Tot"}
@@ -28,6 +31,10 @@ class RoomError(Exception):
     pass
 
 
+class RoomUnavailable(Exception):
+    pass
+
+
 def player_name(name):
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= NAME_LENGTH:
         raise RoomError(f"Gib einen Anzeigenamen mit 1 bis {NAME_LENGTH} Zeichen ein.")
@@ -36,11 +43,24 @@ def player_name(name):
     return name.strip()
 
 
+@dataclass(frozen=True)
+class RoomAddress:
+    host: str
+    port: int
+    secret: str
+    internet: bool = False
+
+
 def parse_code(code):
-    match = re.fullmatch(r"([1-9][0-9]{0,4})-([0-9A-F]{12})", code.strip().upper())
+    code = code.strip()
+    net = re.fullmatch(rf"NET\.({TUNNEL_LABEL})\.([0-9a-f]{{32}})", code, re.IGNORECASE | re.ASCII)
+    if net:
+        label, secret = net.groups()
+        return RoomAddress(f"{label.lower()}.{TUNNEL_DOMAIN}", 443, secret.upper(), internet=True)
+    match = re.fullmatch(r"([1-9][0-9]{0,4})-([0-9A-F]{12}|[0-9A-F]{32})", code.upper())
     if match is None or not 1024 <= int(match[1]) <= 65535:
         raise RoomError("Der Raumcode ist ungültig. Kopiere ihn aus dem Gastgeberfenster.")
-    return int(match[1]), match[2]
+    return RoomAddress(HOST, int(match[1]), match[2])
 
 
 def as_percent(value):
@@ -78,7 +98,10 @@ class _Room:
             now = monotonic()
             self.players = {token: player for token, player in self.players.items()
                             if now - player.seen < LEAVE_AFTER}
-            if path == "/join":
+            if path in ("/ready", "/join"):
+                self.require_secret(body.get("secret"))
+                if path == "/ready":
+                    return {"ready": True}
                 return self._join(body, now)
             token = body.get("token")
             player = self.players.get(token) if isinstance(token, str) else None
@@ -98,10 +121,11 @@ class _Room:
                 for other in self.players.values()
             ]}
 
-    def _join(self, body, now):
-        secret = body.get("secret")
+    def require_secret(self, secret):
         if not isinstance(secret, str) or not secret.isascii() or not compare_digest(self.secret, secret):
             raise RoomError("Der Raumcode passt nicht zu diesem Raum.")
+
+    def _join(self, body, now):
         if len(self.players) >= MAX_MEMBERS:
             raise RoomError("Der Raum ist voll.")
         name = player_name(body.get("name"))
@@ -124,8 +148,9 @@ class _RoomHandler(BaseHTTPRequestHandler):
     timeout = 2
 
     def do_POST(self):
-        if self.headers.get("Host") != f"{HOST}:{self.server.server_port}" or "Origin" in self.headers:
-            self._reply(403, {"error": "Diese Anfrage ist für den lokalen Helfer nicht vorgesehen."})
+        permitted = (f"{HOST}:{self.server.server_port}", self.server.public_host)
+        if self.headers.get("Host") not in permitted or "Origin" in self.headers:
+            self._reply(403, {"error": "Diese Anfrage ist für den Raumdienst nicht vorgesehen."})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -159,11 +184,13 @@ class _RoomHandler(BaseHTTPRequestHandler):
 
 
 class _LocalRoom:
-    def __init__(self):
-        secret = token_hex(6).upper()
+    def __init__(self, internet=False):
+        self.secret = token_hex(16 if internet else 6).upper()
         self.server = ThreadingHTTPServer((HOST, 0), _RoomHandler)
-        self.server.room = _Room(secret)
-        self.code = f"{self.server.server_port}-{secret}"
+        self.server.public_host = ""
+        self.server.room = _Room(self.secret)
+        self.port = self.server.server_port
+        self.code = f"{self.port}-{self.secret}"
         Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
 
     def close(self):
@@ -171,29 +198,76 @@ class _LocalRoom:
         self.server.server_close()
 
 
+def room_connection(address, timeout=None):
+    if address.internet:
+        return HTTPSConnection(address.host, address.port, timeout=timeout or 4)
+    return HTTPConnection(address.host, address.port, timeout=timeout or 1.5)
+
+
+def post_json(connection, path, body):
+    try:
+        connection.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        data = response.read(65537)
+        if response.status >= 500 or response.status == 429 or len(data) > 65536:
+            raise RoomUnavailable
+        payload = json.loads(data)
+        if not isinstance(payload, dict):
+            raise ValueError
+        if response.status != 200:
+            error = payload.get("error")
+            raise RoomError(error[:200] if isinstance(error, str) else "Der Raum hat die Anfrage abgelehnt.")
+        return payload
+    except (OSError, HTTPException, ValueError) as error:
+        connection.close()
+        raise RoomUnavailable from error
+    except RoomUnavailable:
+        connection.close()
+        raise
+
+
 class _RoomClient:
     def __init__(self, code, name):
-        self.port, secret = parse_code(code)
-        self.token = self._post("/join", {"secret": secret, "name": name})["token"]
+        address = parse_code(code)
+        self.connection = room_connection(address)
+        try:
+            self.token = self._post("/join", {"secret": address.secret, "name": name})["token"]
+        except Exception:
+            self.connection.close()
+            raise
 
     def sync(self, send, receive, health, status):
         return self._post("/sync", {"token": self.token, "send": send, "receive": receive,
                                     "health": health, "status": status})
 
     def close(self):
-        self._post("/leave", {"token": self.token})
+        try:
+            self._post("/leave", {"token": self.token})
+        finally:
+            self.connection.close()
 
     def _post(self, path, body):
-        connection = HTTPConnection(HOST, self.port, timeout=1.5)
-        try:
-            connection.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
-            response = connection.getresponse()
-            payload = json.loads(response.read(65536))
-            if response.status != 200:
-                raise RoomError(payload.get("error", "Der Raum hat die Anfrage abgelehnt."))
-            return payload
-        finally:
-            connection.close()
+        return post_json(self.connection, path, body)
+
+
+def internet_code(host, tunnel, stop):
+    label = tunnel.wait_label(stop)
+    code = f"NET.{label}.{host.secret}"
+    address = parse_code(code)
+    host.server.public_host = address.host
+    connection = room_connection(address, timeout=2)
+    deadline = monotonic() + 15
+    try:
+        while not stop.is_set() and monotonic() < deadline and tunnel.running():
+            try:
+                if post_json(connection, "/ready", {"secret": address.secret}).get("ready") is True:
+                    return code
+            except RoomUnavailable:
+                pass
+            stop.wait(0.5)
+    finally:
+        connection.close()
+    raise TunnelError("Der Internet-Raum ist über Cloudflare noch nicht erreichbar. Versuche es erneut.")
 
 
 @dataclass(frozen=True)
@@ -217,21 +291,23 @@ class RoomState:
     code: str = ""
     members: tuple[RoomMember, ...] = ()
     error: str = ""
+    message: str = ""
 
 
 class RoomSession:
     """Maintain one participant without doing network I/O on the UI thread."""
 
-    def __init__(self, name, code=None):
+    def __init__(self, name, code=None, *, internet=False):
         name = player_name(name)
         if code is not None:
-            parse_code(code)
-            code = code.strip().upper()
+            code = code.strip()
+        self.internet = parse_code(code).internet if code is not None else internet
         self.stop = Event()
         self.lock = Lock()
         self.state = RoomState()
         self.options = (False, True, None, None, 0.0)
-        Thread(target=self._run, args=(name, code), daemon=True).start()
+        self.worker = Thread(target=self._run, args=(name, code), daemon=True)
+        self.worker.start()
 
     def update(self, send, receive, health, status):
         with self.lock:
@@ -241,37 +317,63 @@ class RoomSession:
         with self.lock:
             return self.state
 
-    def close(self):
+    def close(self, wait=False):
         self.stop.set()
+        if wait:
+            self.worker.join(timeout=5)
 
     def _run(self, name, code):
-        host = client = None
+        host = client = tunnel = None
         try:
+            if self.stop.is_set():
+                return
+            client_code = code
             if code is None:
-                host = _LocalRoom()
-                code = host.code
-            client = _RoomClient(code, name)
+                host = _LocalRoom(internet=self.internet)
+                code = client_code = host.code
+                if self.internet:
+                    tunnel = QuickTunnel(host.port)
+                    code = internet_code(host, tunnel, self.stop)
+            if self.stop.is_set():
+                return
+            client = _RoomClient(client_code, name)
+            unavailable_since = None
             while not self.stop.is_set():
+                if tunnel is not None and not tunnel.running():
+                    raise TunnelError("Der Internet-Tunnel wurde beendet. Öffne einen neuen Internet-Raum.")
                 with self.lock:
                     send, receive, health, status, updated = self.options
                 if not send or monotonic() - updated >= FRESH_FOR:
                     health = status = None
-                response = client.sync(send, receive, health, status)
+                try:
+                    response = client.sync(send, receive, health, status)
+                except RoomUnavailable:
+                    unavailable_since = unavailable_since or monotonic()
+                    if host is not None or not self.internet or monotonic() - unavailable_since >= 6:
+                        raise
+                    self._publish(RoomState(code=code, message="Internetverbindung unterbrochen. Neuer Versuch …"))
+                    self.stop.wait(0.7)
+                    continue
+                unavailable_since = None
                 members = tuple(RoomMember.from_wire(entry) for entry in response["members"])
-                with self.lock:
-                    self.state = RoomState(code, members)
-                self.stop.wait(POLL)
-        except RoomError as error:
-            with self.lock:
-                self.state = RoomState(error=str(error))
-        except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
-            with self.lock:
-                self.state = RoomState(error="Raum nicht erreichbar. Prüfe den Code und das Gastgeberfenster.")
+                self._publish(RoomState(code, members))
+                self.stop.wait(INTERNET_POLL if self.internet and host is None else POLL)
+        except (RoomError, TunnelError) as error:
+            self._publish(RoomState(error=str(error)))
+        except (RoomUnavailable, OSError, ValueError, KeyError, TypeError, AttributeError):
+            kind = "Internet-Raum" if self.internet else "Lokaler Raum"
+            self._publish(RoomState(error=f"{kind} nicht erreichbar. Prüfe den Code und das Gastgeberfenster."))
         finally:
+            if tunnel is not None:
+                tunnel.close()
             if client is not None:
                 try:
                     client.close()
-                except (RoomError, OSError, HTTPException, ValueError, TypeError, AttributeError):
+                except (RoomError, RoomUnavailable):
                     pass
             if host is not None:
                 host.close()
+
+    def _publish(self, state):
+        with self.lock:
+            self.state = state

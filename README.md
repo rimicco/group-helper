@@ -1,6 +1,6 @@
 # Telemetrie Helfer
 
-Portabler Gruppenhelfer für Star Citizen. Der Gruppenraum verteilt HP und Lebensstatus für den ersten Test zwischen Helferfenstern auf demselben PC. Jeder sendende Mitspieler soll seine eigenen Werte per Helfer teilen können. Zuschauer sollen dem Raum auch ohne laufendes Spiel beitreten können.
+Portabler Gruppenhelfer für Star Citizen. Der Gruppenraum verteilt HP und Lebensstatus zwischen Helferfenstern auf demselben PC oder über einen temporären HTTPS-Tunnel. Jeder sendende Mitspieler soll seine eigenen Werte per Helfer teilen können. Zuschauer sollen dem Raum auch ohne laufendes Spiel beitreten können.
 
 ## Windows-Desktopclient
 
@@ -14,13 +14,20 @@ Die Haken steuern die lokale Auswertung. Der Spielclient liefert weiter einen ge
 
 Im Tab **Telemetriefelder** findest du die Rohdaten zum Prüfen. Das gebündelte Schema stammt aus [SC Telemetry Deck](https://github.com/Sokren/sc-telemetry-deck/blob/main/schema/sc_extrait.desc) (Git-Blob `b0e9407b00cf4b6dfbe858c975fa71afd210c21e`, [MPL 2.0](telemetry-schema.LICENSE)). Ein kompatibles binäres Descriptor-Set kann als `telemetry-schema.desc` neben der EXE oder der Python-Datei abgelegt werden.
 
+### Internet-Raum öffnen
+
+1. Auf beiden PCs die aktuelle Windows-ZIP vollständig entpacken und **Telemetrie Helfer.exe** starten. Die mitgelieferte `cloudflared.exe` liegt für den Gastgeber im selben Ordner.
+2. Der Gastgeber wählt im Gruppenraum **Internet-Raum öffnen** und wartet auf den Code mit Präfix `NET.`. Der Helfer prüft die HTTPS-Erreichbarkeit, bevor er den Code zeigt.
+3. Den Code kopieren und an den Mitspieler weitergeben. Der Mitspieler trägt seinen Anzeigenamen und den Code im Gruppenraum ein und klickt **Beitreten**.
+4. Wer seine Daten teilen möchte, aktiviert **Eigene Spieldaten lokal lesen** und **Eigene Telemetrie senden**.
+
+Der Internet-Raum verwendet einen temporären [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). Der Raumdienst läuft beim Gastgeber und ist über HTTPS erreichbar. Der Code enthält die Tunnel-Kennung und einen zufälligen Raumschlüssel. Gib ihn nur an die eingeladenen Mitspieler weiter. Mit **Raum verlassen** oder beim Schließen des Gastgeberfensters endet der Internet-Raum. Beim nächsten Öffnen wird ein neuer Code erzeugt. Quick Tunnels sind für Tests gedacht und haben keine Verfügbarkeitsgarantie.
+
 ### Gruppenraum auf einem PC testen
 
-1. Im ersten Fenster **Gruppenraum → Raum öffnen** wählen, **Eigene Spieldaten lokal lesen** aktivieren und **Eigene Telemetrie senden** anhaken.
-2. Die EXE ein zweites Mal starten. Einen anderen Anzeigenamen eingeben, den Code aus dem ersten Fenster übernehmen und **Beitreten** klicken. Mit **Telemetrie der Gruppe empfangen** erscheinen die Werte des ersten Fensters.
-3. **Gruppenoverlay einblenden** öffnet die konfigurierte Raumansicht. **Ansicht für zweiten Monitor** öffnet ein größeres, frei verschiebbares Gruppenfenster.
+Für zwei Instanzen auf demselben PC wählt der Gastgeber **Lokal öffnen**. Der Code aus diesem Modus gilt auf diesem Rechner. Über **Gruppenoverlay einblenden** und **Ansicht für zweiten Monitor** lassen sich beide Gruppenanzeigen öffnen.
 
-Der Gastgeber hält den Raum offen. Der Raumdienst lauscht auf einem zufälligen Port auf demselben PC. Der Sendehaken gibt HP und den vom Spiel gemeldeten Lebensstatus frei. Der Helfer verwendet Spawn-, Respawn-, Downed- und Dead-Ereignisse, sobald sie im laufenden Stream ankommen. Bei 0 HP ohne eindeutige Meldung steht **Zustand unklar**. Der Sauerstoffwert steht für lokale Overlays und den Telemetrietest zur Verfügung. Die Transportdaten des Raums enthalten keinen Sauerstoffwert.
+Der Sendehaken gibt HP und den vom Spiel gemeldeten Lebensstatus frei. Bei 0 HP ohne eindeutige Meldung steht **Zustand unklar**. Sauerstoff ist in eigenen Overlays und im Selbsttest verfügbar.
 
 ### Overlays einrichten
 
@@ -65,7 +72,7 @@ py -3.12 group_helper.py
 
 1. **Oberfläche erproben.** Alle vier Sende- und Empfangsmodi mit jeweils ein- und ausgeschalteter lokaler Abfrage sowie die Anzeigezustände in der Vorschau testen. Kompakte Ansicht und Zweitmonitoransicht abstimmen.
 2. **Spielanbindung prüfen.** Den lokalen gRPC-Telemetriestream in 4.10.3 LIVE und 5.0 PTU je Build prüfen. Verfügbare Felder, fehlende Daten und Wiederverbindung dokumentieren.
-3. **Gruppenverbindung erweitern.** Der lokale Raum und beide Desktop-Ansichten stehen bereit. Einen Raumdienst für getrennte PCs anbinden und die Freigabe über zwei Internetanschlüsse prüfen.
+3. **Gruppenverbindung erweitern.** Lokal und über einen temporären Internet-Raum testen. Einen dauerhaften Raumdienst bei Bedarf evaluieren.
 4. **Portable Ausgaben testen.** Eigenständige Builds für Windows und Linux bereitstellen und die Spielanbindung unter Wine oder Proton prüfen.
 5. **Integration prüfen.** Anbindung an die SC-Steuerzentrale und eine optionale OBS-Ausgabe bewerten.
 
@@ -82,3 +89,4 @@ py -3.12 group_helper.py
 - **11.12.2026** · In **Telemetrie Helfer** umbenannt. Lokale Gruppenräume, unabhängige Freigabe und Empfang sowie Kompakt- und Zweitmonitoransicht hinzugefügt. Die erstmalige LIVE-Einrichtung ist bei aktivem Stream ausgeblendet.
 - **11.12.2026** · Kompaktansicht rahmenlos und unter Windows transparent gestaltet. Verschieben, Position bestätigen und Ein-/Ausblenden sind im Gruppenraum steuerbar.
 - **11.12.2026** · Mehrere konfigurierbare Overlays mit Vorlagen, Rahmen, Beschriftung, Deckkraft und scrollbaren Details ergänzt. Die Raumfreigabe auf HP und Lebensstatus beschränkt.
+- **11.12.2026** · Internet-Raum mit temporärem HTTPS-Tunnel, Einladungsprüfung und Verbindungsstatus hinzugefügt. Der Windows-Download liefert die geprüfte Cloudflare-Komponente mit.

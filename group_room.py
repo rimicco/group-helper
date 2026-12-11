@@ -148,11 +148,13 @@ class GroupRoom(ttk.Frame):
 
         actions = ttk.Frame(self)
         actions.pack(fill="x", pady=(8, 12))
-        self.open_button = ttk.Button(actions, text="Raum öffnen", command=lambda: self.connect(True))
+        self.open_button = ttk.Button(actions, text="Internet-Raum öffnen",
+                                      command=lambda: self.connect(True, internet=True))
+        self.local_button = ttk.Button(actions, text="Lokal öffnen", command=lambda: self.connect(True))
         self.join_button = ttk.Button(actions, text="Beitreten", command=lambda: self.connect(False))
         self.copy_button = ttk.Button(actions, text="Code kopieren", command=self.copy_code)
         self.leave_button = ttk.Button(actions, text="Raum verlassen", command=self.leave)
-        for button in (self.open_button, self.join_button, self.copy_button, self.leave_button):
+        for button in (self.open_button, self.local_button, self.join_button, self.copy_button, self.leave_button):
             button.pack(side="left", padx=(0, 6))
         ttk.Label(actions, textvariable=self.clipboard_notice).pack(side="left")
 
@@ -184,16 +186,20 @@ class GroupRoom(ttk.Frame):
         self.tree.configure(yscrollcommand=scroll.set)
         self.apply_button_state()
 
-    def connect(self, host):
+    def connect(self, host, *, internet=False):
         if self.session is not None:
             return
         try:
-            self.session = RoomSession(self.name.get(), None if host else self.code.get())
+            self.session = RoomSession(self.name.get(), None if host else self.code.get(), internet=internet)
         except RoomError as error:
             self.status.set(str(error))
             return
         self.host = host
-        self.status.set("Raum wird geöffnet …" if host else "Raum wird gesucht …")
+        if host:
+            self.code.set("")
+            self.status.set("Internet-Raum wird über Cloudflare geöffnet …" if internet else "Lokaler Raum wird geöffnet …")
+        else:
+            self.status.set("Internet-Raum wird gesucht …" if self.session.internet else "Lokaler Raum wird gesucht …")
         self.clipboard_notice.set("")
         self.apply_button_state()
 
@@ -211,7 +217,7 @@ class GroupRoom(ttk.Frame):
 
     def apply_button_state(self):
         in_session = self.session is not None
-        for widget in (self.open_button, self.join_button):
+        for widget in (self.open_button, self.local_button, self.join_button):
             widget.state(["disabled" if in_session else "!disabled"])
         for widget in (self.name_entry, self.code_entry):
             widget.state(["readonly" if in_session else "!readonly"])
@@ -275,8 +281,13 @@ class GroupRoom(ttk.Frame):
             self.connected = True
             self.code.set(state.code)
             self.apply_button_state()
+        if state.message:
+            self.status.set(state.message)
+            self.render_rows([])
+            return
         room_status = "Raum geöffnet" if self.host else "Raum verbunden"
-        self.status.set(f"{room_status} · {len(state.members)} im Raum · Test auf diesem PC")
+        mode = "Internet über Cloudflare" if self.session.internet else "Lokal auf diesem PC"
+        self.status.set(f"{room_status} · {len(state.members)} im Raum · {mode}")
         self.render_rows([self.member_row(member, receive, health, life, local_query) for member in state.members])
 
     @staticmethod

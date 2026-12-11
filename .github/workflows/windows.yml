@@ -8,6 +8,8 @@ on:
       - group_helper.py
       - telemetry.py
       - room.py
+      - internet_tunnel.py
+      - tests/smoke_internet_room.py
       - group_room.py
       - overlay_window.py
       - overlay_settings.py
@@ -33,9 +35,28 @@ jobs:
         run: python -c "from telemetry import enable_live_telemetry; enable_live_telemetry()"
       - name: Test rooms and both Windows displays
         run: python -m unittest discover -s tests -v
+      - name: Fetch and verify the portable Cloudflare component
+        shell: pwsh
+        run: |
+          $cfVersion = "2026.12.0"
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/download/$cfVersion/cloudflared-windows-amd64.exe" -OutFile "cloudflared.exe"
+          $cfHash = (Get-FileHash -LiteralPath "cloudflared.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($cfHash -ne "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba") {
+            throw "Cloudflare component checksum mismatch"
+          }
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/cloudflare/cloudflared/$cfVersion/LICENSE" -OutFile "LICENSE-cloudflared.txt"
+      - name: Test Internet room through temporary HTTPS tunnel
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          PYTHONPATH: "."
+        run: python tests/smoke_internet_room.py
       - run: python -m PyInstaller --noconfirm --onefile --windowed --name "Telemetrie Helfer" --add-data "telemetry-schema.b64:." group_helper.py
       - uses: actions/upload-artifact@v4
         with:
           name: telemetrie-helfer-windows-x64
-          path: dist/Telemetrie Helfer.exe
+          path: |
+            dist/Telemetrie Helfer.exe
+            cloudflared.exe
+            LICENSE-cloudflared.txt
           if-no-files-found: error

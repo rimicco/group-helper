@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from overlay_settings import COMPACT, DETAIL, OXYGEN, PRESETS, ROOM_FIELDS, ROOM_OVERLAY, OverlayProfile, OverlayStore
-from room import RoomSession, _LocalRoom, _RoomClient, gauge_percent
+from room import RoomError, RoomSession, _LocalRoom, _RoomClient, gauge_percent, parse_code, post_json, room_connection
 
 
 def wait_for(predicate, pump=lambda: None):
@@ -20,6 +20,26 @@ def wait_for(predicate, pump=lambda: None):
 
 
 class RoomTest(unittest.TestCase):
+    def test_internet_code_is_restricted_to_tunnel_hosts(self):
+        secret = "A" * 32
+        remote = parse_code(f"NET.harbor-team-demo.{secret}")
+        self.assertEqual((remote.host, remote.port, remote.internet), ("harbor-team-demo.trycloudflare.com", 443, True))
+        self.assertFalse(parse_code("39100-123456789ABC").internet)
+        for code in (f"NET.127.0.0.1.{secret}", f"NET.example.org.{secret}", f"NET.a/route.{secret}", "NET.stage.BAD"):
+            with self.assertRaises(RoomError):
+                parse_code(code)
+
+    def test_readiness_requires_invite_secret(self):
+        room = _LocalRoom(internet=True)
+        self.addCleanup(room.close)
+        address = parse_code(room.code)
+        self.assertEqual(len(address.secret), 32)
+        conn = room_connection(address)
+        self.addCleanup(conn.close)
+        with self.assertRaises(RoomError):
+            post_json(conn, "/ready", {"secret": "0"})
+        self.assertEqual(post_json(conn, "/ready", {"secret": address.secret}), {"ready": True})
+
     def test_consent_and_leave(self):
         host = RoomSession("Gastgeber")
         self.addCleanup(host.close)

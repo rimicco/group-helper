@@ -367,7 +367,7 @@ class GroupHelper(ttk.Frame):
         if self.reader is not None:
             self.reader.close()
         if self.group.session is not None:
-            self.group.session.close()
+            self.group.session.close(wait=True)
         self.overlays.close()
         self.window.destroy()
 
