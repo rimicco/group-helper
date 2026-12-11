@@ -18,7 +18,15 @@ Im Tab **Telemetriefelder** findest du die Rohdaten zum Prüfen. Das gebündelte
 
 1. Im ersten Fenster **Gruppenraum → Raum öffnen** wählen, **Eigene Spieldaten lokal lesen** aktivieren und **Eigene Telemetrie senden** anhaken.
 2. Die EXE ein zweites Mal starten. Einen anderen Anzeigenamen eingeben, den Code aus dem ersten Fenster übernehmen und **Beitreten** klicken. Mit **Telemetrie der Gruppe empfangen** erscheinen die Werte des ersten Fensters.
-3. **Kompakt · über dem Spiel** öffnet ein kleines, stets im Vordergrund liegendes Fenster für Fenstermodus oder randloses Vollbild. **Ansicht für zweiten Monitor** öffnet ein größeres, frei verschiebbares Fenster. Beide lassen sich gleichzeitig öffnen.
+3. **Kompakt einblenden** öffnet ein rahmenloses Overlay für den Fenstermodus oder randloses Vollbild. **Ansicht für zweiten Monitor** öffnet ein größeres, frei verschiebbares Fenster. Beide lassen sich gleichzeitig öffnen.
+
+#### Kompaktfenster positionieren
+
+1. Im Gruppenraum **Overlay verschieben** wählen.
+2. Im Overlay an einer sichtbaren Namens- oder Wertefläche ziehen.
+3. Im Helfer **Position bestätigen** wählen. Danach gehen Mausklicks unter Windows ans Fenster hinter dem Overlay. Mit **Kompakt ausblenden** kannst du das Overlay jederzeit abschalten.
+
+Die freien Flächen sind unter Windows vollständig durchsichtig. Namen und Werte liegen auf kleinen Flächen mit 86 % Deckkraft.
 
 Der Gastgeber hält den Raum offen. Der Raumdienst lauscht auf einem zufälligen Port auf demselben PC. Das Senden startet erst über den Sendehaken. Gesendet werden ausschließlich die beiden Prozentwerte. Die Gruppenansicht zeigt eigene lokale Werte auch ohne Sendehaken. Beim Abschalten von Senden oder Empfangen verschwinden die jeweiligen Gruppenwerte, während die Teilnehmerliste sichtbar bleibt.
 
@@ -69,3 +77,4 @@ py -3.12 group_helper.py
 - **11.12.2026** · Windows-Verbindungstest auf LIVE bestätigt. Nach Aktivierung der Spieltelemetrie meldete der Helfer **Stream verbunden**. Die Anzeige der einzelnen Felder wurde in diesem Test noch nicht bestätigt.
 - **11.12.2026** · Telemetrietest und Aktivierung der Windows-Benutzereinstellung in den Helfer integriert.
 - **11.12.2026** · In **Telemetrie Helfer** umbenannt. Lokale Gruppenräume, unabhängige Freigabe und Empfang sowie Kompakt- und Zweitmonitoransicht hinzugefügt. Die erstmalige LIVE-Einrichtung ist bei aktivem Stream ausgeblendet.
+- **11.12.2026** · Kompaktansicht rahmenlos und unter Windows transparent gestaltet. Verschieben, Position bestätigen und Ein-/Ausblenden sind im Gruppenraum steuerbar.
