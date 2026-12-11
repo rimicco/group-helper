@@ -21,7 +21,7 @@ def main():
     host = RoomSession("Test-Gastgeber", internet=True)
     guest = None
     try:
-        invited = wait_for(host, lambda state: state.code.startswith("NET."), 55)
+        invited = wait_for(host, lambda state: state.code.startswith("NET."), 85)
         guest = RoomSession("Test-Gast", invited.code)
         wait_for(guest, lambda state: len(state.members) == 2, 12)
         host.update(True, True, 67, "downed")

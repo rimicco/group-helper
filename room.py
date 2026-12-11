@@ -210,7 +210,9 @@ def post_json(connection, path, body):
         response = connection.getresponse()
         data = response.read(65537)
         if response.status >= 500 or response.status == 429 or len(data) > 65536:
-            raise RoomUnavailable
+            raise RoomUnavailable(f"HTTP {response.status}")
+        if not response.getheader("Content-Type", "").lower().startswith("application/json"):
+            raise RoomUnavailable(f"HTTP {response.status} ohne Antwort des Raumdienstes")
         payload = json.loads(data)
         if not isinstance(payload, dict):
             raise ValueError
@@ -220,7 +222,7 @@ def post_json(connection, path, body):
         return payload
     except (OSError, HTTPException, ValueError) as error:
         connection.close()
-        raise RoomUnavailable from error
+        raise RoomUnavailable(type(error).__name__) from error
     except RoomUnavailable:
         connection.close()
         raise
@@ -255,19 +257,22 @@ def internet_code(host, tunnel, stop):
     code = f"NET.{label}.{host.secret}"
     address = parse_code(code)
     host.server.public_host = address.host
+    tunnel.wait_registration(stop)
     connection = room_connection(address, timeout=2)
-    deadline = monotonic() + 15
+    deadline = monotonic() + 35
+    last_problem = "keine HTTPS-Antwort"
     try:
         while not stop.is_set() and monotonic() < deadline and tunnel.running():
             try:
                 if post_json(connection, "/ready", {"secret": address.secret}).get("ready") is True:
                     return code
-            except RoomUnavailable:
-                pass
-            stop.wait(0.5)
+            except RoomUnavailable as error:
+                last_problem = str(error)
+            stop.wait(0.8)
     finally:
         connection.close()
-    raise TunnelError("Der Internet-Raum ist über Cloudflare noch nicht erreichbar. Versuche es erneut.")
+    registration = "Tunnel registriert" if tunnel.registered.is_set() else "keine Tunnelregistrierung"
+    raise TunnelError(f"Cloudflare-Verbindung nicht bereit ({registration}, {last_problem}). Versuche es erneut.")
 
 
 @dataclass(frozen=True)
@@ -360,9 +365,10 @@ class RoomSession:
                 self.stop.wait(INTERNET_POLL if self.internet and host is None else POLL)
         except (RoomError, TunnelError) as error:
             self._publish(RoomState(error=str(error)))
-        except (RoomUnavailable, OSError, ValueError, KeyError, TypeError, AttributeError):
+        except (RoomUnavailable, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             kind = "Internet-Raum" if self.internet else "Lokaler Raum"
-            self._publish(RoomState(error=f"{kind} nicht erreichbar. Prüfe den Code und das Gastgeberfenster."))
+            reason = f" ({error})" if self.internet and isinstance(error, RoomUnavailable) else ""
+            self._publish(RoomState(error=f"{kind} nicht erreichbar{reason}. Prüfe den Code und das Gastgeberfenster."))
         finally:
             if tunnel is not None:
                 tunnel.close()

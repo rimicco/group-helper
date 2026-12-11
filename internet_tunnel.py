@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from time import monotonic
 
 TUNNEL_DOMAIN = "trycloudflare.com"
@@ -62,11 +62,12 @@ def close_active_tunnels():
 class QuickTunnel:
     def __init__(self, port):
         command = [
-            cloudflared_binary(), "tunnel", "--no-autoupdate", "--protocol", "http2",
+            cloudflared_binary(), "tunnel", "--no-autoupdate", "--protocol", "auto",
             "--metrics", "127.0.0.1:0", "--http-host-header", f"127.0.0.1:{port}",
             "--url", f"http://127.0.0.1:{port}",
         ]
         self.labels = SimpleQueue()
+        self.registered = Event()
         try:
             self.process = subprocess.Popen(
                 command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -83,6 +84,8 @@ class QuickTunnel:
         with self.process.stdout as output:
             first = True
             for line in output:
+                if "Registered tunnel connection" in line:
+                    self.registered.set()
                 if first:
                     match = TUNNEL_URL.search(line)
                     if match:
@@ -98,6 +101,12 @@ class QuickTunnel:
                 if not self.running():
                     raise TunnelError("Der Cloudflare-Tunnel konnte nicht aufgebaut werden.") from None
         raise TunnelError("Der Cloudflare-Tunnel ist nach 30 Sekunden nicht bereit.")
+
+    def wait_registration(self, stop):
+        deadline = monotonic() + 12
+        while self.running() and not stop.is_set() and monotonic() < deadline:
+            if self.registered.wait(0.2):
+                return
 
     def running(self):
         return self.process.poll() is None
