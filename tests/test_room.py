@@ -1,11 +1,13 @@
 import os
+import socket
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 from overlay_settings import COMPACT, DETAIL, OXYGEN, PRESETS, ROOM_FIELDS, ROOM_OVERLAY, OverlayProfile, OverlayStore
-from room import RoomError, RoomSession, _LocalRoom, _RoomClient, gauge_percent, parse_code, post_json, room_connection
+from room import (RoomError, RoomSession, RoomUnavailable, _LocalRoom, _RoomClient,
+                  gauge_percent, parse_code, post_json, room_connection)
 
 
 def wait_for(predicate, pump=lambda: None):
@@ -39,6 +41,44 @@ class RoomTest(unittest.TestCase):
         with self.assertRaises(RoomError):
             post_json(conn, "/ready", {"secret": "0"})
         self.assertEqual(post_json(conn, "/ready", {"secret": address.secret}), {"ready": True})
+
+    def test_tunnel_dns_retries_and_preserves_the_tls_hostname(self):
+        address = parse_code(f"NET.harbor-team-demo.{'A' * 32}")
+        connection = room_connection(address)
+        self.addCleanup(connection.close)
+        self.assertTrue(connection._context.check_hostname)
+        tunnel_ip = "104.16.133.229"
+        tcp_socket = Mock(spec=socket.socket)
+
+        def dial(target, _timeout, _source_address):
+            if target[0] == address.host:
+                raise socket.gaierror(socket.EAI_NONAME, "Tunnel hostname not resolved by Windows")
+            self.assertEqual(target, (tunnel_ip, address.port))
+            return tcp_socket
+
+        with patch("internet_tunnel.socket.create_connection", side_effect=dial), patch(
+            "internet_tunnel.HTTPSConnection"
+        ) as resolver, patch.object(connection._context, "wrap_socket", return_value=tcp_socket) as tls:
+            dns_connection = resolver.return_value
+            response = dns_connection.getresponse.return_value
+            response.status = 200
+            response.read.side_effect = [
+                b'{"Status":3}',
+                b'{"Status":3}',
+                b'{"Status":0,"Answer":[{"type":1,"data":"104.16.133.229","TTL":30}]}',
+            ]
+            with self.assertRaisesRegex(RoomUnavailable, "Tunneladresse per DNS"):
+                post_json(connection, "/ready", {"secret": address.secret})
+            for _ in range(2):
+                connection.connect()
+                connection.close()
+
+        self.assertEqual(tls.call_args_list, [call(tcp_socket, server_hostname=address.host)] * 2)
+        self.assertEqual(dns_connection.request.call_args_list, [
+            call("GET", f"/dns-query?name={address.host}&type={record_type}",
+                 headers={"Accept": "application/dns-json"})
+            for record_type in (1, 28, 1)
+        ])
 
     def test_consent_and_leave(self):
         host = RoomSession("Gastgeber")

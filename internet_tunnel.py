@@ -1,19 +1,26 @@
 """Temporary HTTPS exposure of the room's loopback server."""
 
 import atexit
+from http.client import HTTPException, HTTPSConnection
+from ipaddress import ip_address
+import json
 from pathlib import Path
 from queue import Empty, SimpleQueue
 import re
 import shutil
+import socket
 import subprocess
 import sys
 from threading import Event, Lock, Thread
 from time import monotonic
+from urllib.parse import urlencode
 
 TUNNEL_DOMAIN = "trycloudflare.com"
 TUNNEL_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 TUNNEL_URL = re.compile(rf"https://({TUNNEL_LABEL})\.trycloudflare\.com(?=[\s\"|/]|$)", re.IGNORECASE)
 START_TIMEOUT = 30
+DNS_HOST = "cloudflare-dns.com"
+DNS_CACHE_SECONDS = 30
 
 _active = set()
 _active_lock = Lock()
@@ -21,6 +28,62 @@ _active_lock = Lock()
 
 class TunnelError(Exception):
     pass
+
+
+def cloudflare_addresses(host, record_type, timeout):
+    connection = HTTPSConnection(DNS_HOST, timeout=timeout)
+    try:
+        query = urlencode({"name": host, "type": record_type})
+        connection.request("GET", f"/dns-query?{query}", headers={"Accept": "application/dns-json"})
+        response = connection.getresponse()
+        if response.status != 200:
+            return (), 0
+        result = json.loads(response.read(16384))
+        if result.get("Status") != 0:
+            return (), 0
+        addresses = []
+        ttl = DNS_CACHE_SECONDS
+        for answer in result.get("Answer", []):
+            if answer["type"] != record_type:
+                continue
+            ip = ip_address(answer["data"])
+            if ip.is_global and not ip.is_multicast:
+                addresses.append(str(ip))
+                ttl = min(ttl, answer["TTL"])
+        return tuple(addresses), max(ttl, 0)
+    except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
+        return (), 0
+    finally:
+        connection.close()
+
+
+class TunnelHTTPSConnection(HTTPSConnection):
+    def __init__(self, host, port, *, timeout):
+        super().__init__(host, port, timeout=timeout)
+        self._dns_answers = {}
+        # Replace only TCP dialing. HTTPSConnection still sets Host and validates TLS against the hostname.
+        self._create_connection = self._connect_with_dns_fallback
+
+    def _connect_with_dns_fallback(self, address, timeout, source_address):
+        host, port = address
+        try:
+            return socket.create_connection(address, timeout, source_address)
+        except socket.gaierror as error:
+            if host != self.host or not host.endswith(f".{TUNNEL_DOMAIN}"):
+                raise
+            last_error = error
+
+        for record_type in (1, 28):  # A and AAAA
+            addresses, expiry = self._dns_answers.get(record_type, ((), 0))
+            if monotonic() >= expiry:
+                addresses, ttl = cloudflare_addresses(host, record_type, timeout)
+                self._dns_answers[record_type] = addresses, monotonic() + ttl
+            for ip in addresses:
+                try:
+                    return socket.create_connection((ip, port), timeout, source_address)
+                except OSError as error:
+                    last_error = error
+        raise last_error
 
 
 def cloudflared_binary():

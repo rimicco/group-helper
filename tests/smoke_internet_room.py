@@ -1,7 +1,11 @@
 """Open a temporary room and verify a guest round trip through the public HTTPS route."""
 
+import argparse
+import socket
 from time import monotonic, sleep
+from unittest.mock import patch
 
+from internet_tunnel import TUNNEL_DOMAIN
 from room import RoomSession
 
 
@@ -21,7 +25,7 @@ def main():
     host = RoomSession("Test-Gastgeber", internet=True)
     guest = None
     try:
-        invited = wait_for(host, lambda state: state.code.startswith("NET."), 85)
+        invited = wait_for(host, lambda state: state.code.startswith("NET."), 115)
         guest = RoomSession("Test-Gast", invited.code)
         wait_for(guest, lambda state: len(state.members) == 2, 12)
         host.update(True, True, 67, "downed")
@@ -45,4 +49,18 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--simulate-dns-failure", action="store_true")
+    if parser.parse_args().simulate_dns_failure:
+        getaddrinfo = socket.getaddrinfo
+
+        def getaddrinfo_without_tunnel_host(host, *args, **kwargs):
+            if isinstance(host, str) and host.endswith(f".{TUNNEL_DOMAIN}"):
+                raise socket.gaierror(socket.EAI_NONAME, "Simulated system DNS failure")
+            return getaddrinfo(host, *args, **kwargs)
+
+        with patch("socket.getaddrinfo", getaddrinfo_without_tunnel_host):
+            main()
+        print("Beide Helfer haben den Tunnel ohne Aufloesung durch das System-DNS erreicht.")
+    else:
+        main()

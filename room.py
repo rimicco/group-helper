@@ -2,20 +2,22 @@
 
 from dataclasses import dataclass
 from hmac import compare_digest
-from http.client import HTTPConnection, HTTPException, HTTPSConnection
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import re
 from secrets import token_hex, token_urlsafe
+from socket import gaierror
 from threading import Event, Lock, Thread
 from time import monotonic
 
-from internet_tunnel import QuickTunnel, TUNNEL_DOMAIN, TUNNEL_LABEL, TunnelError
+from internet_tunnel import QuickTunnel, TUNNEL_DOMAIN, TUNNEL_LABEL, TunnelError, TunnelHTTPSConnection
 
 HOST = "127.0.0.1"
 POLL = 0.4
 INTERNET_POLL = 0.65
+INTERNET_READY_SECONDS = 60
 FRESH_FOR = 2.5
 LEAVE_AFTER = 14
 NAME_LENGTH = 24
@@ -200,7 +202,7 @@ class _LocalRoom:
 
 def room_connection(address, timeout=None):
     if address.internet:
-        return HTTPSConnection(address.host, address.port, timeout=timeout or 4)
+        return TunnelHTTPSConnection(address.host, address.port, timeout=timeout or 4)
     return HTTPConnection(address.host, address.port, timeout=timeout or 1.5)
 
 
@@ -222,7 +224,8 @@ def post_json(connection, path, body):
         return payload
     except (OSError, HTTPException, ValueError) as error:
         connection.close()
-        raise RoomUnavailable(type(error).__name__) from error
+        problem = "Tunneladresse per DNS nicht auflösbar" if isinstance(error, gaierror) else type(error).__name__
+        raise RoomUnavailable(problem) from error
     except RoomUnavailable:
         connection.close()
         raise
@@ -259,7 +262,7 @@ def internet_code(host, tunnel, stop):
     host.server.public_host = address.host
     tunnel.wait_registration(stop)
     connection = room_connection(address, timeout=2)
-    deadline = monotonic() + 35
+    deadline = monotonic() + INTERNET_READY_SECONDS
     last_problem = "keine HTTPS-Antwort"
     try:
         while not stop.is_set() and monotonic() < deadline and tunnel.running():

@@ -6,7 +6,7 @@ on:
       tag:
         description: Tag for the private Windows test release
         type: string
-        default: v0.1.0-preview.1
+        default: v0.1.0-preview.2
   push:
     branches: [main]
     paths:
@@ -37,6 +37,11 @@ jobs:
             throw "Unexpected Cloudflare executable hash"
           }
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/cloudflare/cloudflared/$version/LICENSE" -OutFile "LICENSE-cloudflared.txt"
+      - name: Test Internet room after a Windows DNS failure
+        timeout-minutes: 3
+        env:
+          PYTHONPATH: "."
+        run: python tests/smoke_internet_room.py --simulate-dns-failure
       - run: python -m PyInstaller --noconfirm --onedir --windowed --name "Telemetrie Helfer" --add-data "telemetry-schema.b64:." group_helper.py
       - name: Archive the portable Windows folder and record its hash
         shell: pwsh
@@ -93,7 +98,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || 'v0.1.0-preview.1' }}
+          RELEASE_TAG: ${{ inputs.tag || 'v0.1.0-preview.2' }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]; then
             echo "Invalid preview tag" >&2
@@ -114,7 +119,7 @@ jobs:
           cat > notes.md <<EOF
           Portable Windows-Testversion für Star Citizen. Lade unter **Assets** die Windows-ZIP herunter, entpacke den gesamten Ordner und starte **Telemetrie Helfer.exe**.
 
-          Der Build enthält die Internet-Räume. Die SHA-256-Prüfsumme steht in **SHA256SUMS.txt**.
+          Der Helfer fragt bei einem DNS-Fehler den temporären Tunnelnamen zusätzlich über Cloudflare per HTTPS ab. Raumöffnung und Beitritt werden mit einem simulierten Windows-DNS-Fehler getestet. Die SHA-256-Prüfsumme steht in **SHA256SUMS.txt**.
 
           Quellstand $GITHUB_SHA
           EOF
