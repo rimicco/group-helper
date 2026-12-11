@@ -10,6 +10,8 @@ on:
       - room.py
       - group_room.py
       - overlay_window.py
+      - overlay_settings.py
+      - overlays.py
       - tests/test_room.py
       - requirements.txt
       - telemetry-schema.b64

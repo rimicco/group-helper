@@ -1,6 +1,5 @@
 """Desktop window for individually selected Star Citizen telemetry fields."""
 
-import json
 from subprocess import SubprocessError
 import sys
 from threading import Lock, Thread
@@ -9,9 +8,10 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from group_room import GroupRoom
+from overlays import OverlayManager, display_value
 from room import gauge_percent
 from telemetry import (
-    ADDRESS, CHECK_SECONDS, MISSING, STALE_AFTER, VITAL_FIELDS, VITAL_SIGN_PATHS, TelemetryCheck, TelemetryReader,
+    ADDRESS, CHECK_SECONDS, MISSING, STALE_AFTER, VITAL_FIELDS, TelemetryCheck, TelemetryReader,
     catalog, enable_live_telemetry, field_value, live_setting_status, port_error,
 )
 
@@ -20,16 +20,21 @@ GROUP_NAMES = {
     "weapons": "Waffen", "events": "Ereignisse", "force_feedback": "Force Feedback",
     "turret": "Geschützturm", "game": "Spiel",
 }
+HEALTH_FIELDS = (
+    "actor.vitals.health.current",
+    "actor.vitals.health.max",
+)
+ACTOR_EVENT_PATH = "events.events.type"
+LIFE_EVENTS = {
+    "GAME_EVENT_TYPE_ACTOR_SPAWN": "alive",
+    "GAME_EVENT_TYPE_ACTOR_RESPAWN": "alive",
+    "GAME_EVENT_TYPE_ACTOR_DOWNED": "downed",
+    "GAME_EVENT_TYPE_ACTOR_DEAD": "dead",
+}
 
 
-def display(value):
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, float):
-        return f"{value:.6g}"
-    if isinstance(value, str) and value:
-        return value
-    return json.dumps(value, ensure_ascii=False, default=str)
+def reported_life(events):
+    return next((LIFE_EVENTS[event] for event in reversed(events) if event in LIFE_EVENTS), None)
 
 
 def checkbox_image(master, checked, scale):
@@ -60,6 +65,10 @@ class GroupHelper(ttk.Frame):
         self.connection = "Telemetrieabfrage deaktiviert"
         self.query_enabled = False
         self.room_needs_vitals = False
+        self.overlay_fields = set()
+        self.life = None
+        self.last_frame_at = 0.0
+        self.last_health = None
         self.check = None
         self.check_timer = None
         self.activation_message = None
@@ -96,8 +105,10 @@ class GroupHelper(ttk.Frame):
 
         tabs = ttk.Notebook(self)
         tabs.pack(fill="both", expand=True)
-        self.group = GroupRoom(tabs)
+        self.overlays = OverlayManager(tabs)
+        self.group = GroupRoom(tabs, self.overlays)
         tabs.add(self.group, text="Gruppenraum")
+        tabs.add(self.overlays, text="Overlays")
         telemetry_tab = ttk.Frame(tabs, padding=12)
         tabs.add(telemetry_tab, text="Telemetriefelder")
 
@@ -124,6 +135,7 @@ class GroupHelper(ttk.Frame):
         self.tree.bind("<space>", self.toggle_key)
         self.tree.bind("<Double-1>", self.inspect)
         self.build_tree()
+        self.overlays.set_catalog(self.fields)
         self.timer = self.after(150, self.refresh)
 
     def build_tree(self):
@@ -179,6 +191,8 @@ class GroupHelper(ttk.Frame):
         with self.lock:
             self.query_enabled = self.query.get()
             self.snapshot.clear()
+            self.life = self.last_health = None
+            self.last_frame_at = 0.0
         self.sync_reader()
         self.render()
 
@@ -203,12 +217,25 @@ class GroupHelper(ttk.Frame):
                 self.connection = status
                 if frame is None:
                     self.snapshot.clear()
+                    self.life = self.last_health = None
+                    self.last_frame_at = 0.0
                     return
                 if self.check is not None:
                     self.check.observe(frame)
                 if self.query_enabled:
                     now = monotonic()
-                    keys = self.enabled | VITAL_FIELDS if self.room_needs_vitals else self.enabled
+                    self.last_frame_at = now
+                    event_path = self.fields.get(ACTOR_EVENT_PATH)
+                    if event_path is not None:
+                        events = field_value(frame, event_path)
+                        if isinstance(events, list):
+                            life = reported_life(events)
+                            if life is not None:
+                                self.life = life
+                                self.last_health = None
+                    keys = self.enabled | self.overlay_fields
+                    if self.room_needs_vitals:
+                        keys.update(HEALTH_FIELDS)
                     for key in keys:
                         if key not in self.fields:
                             continue
@@ -285,30 +312,32 @@ class GroupHelper(ttk.Frame):
                 if key in readings:
                     timestamp, value = readings[key]
                     if now - timestamp <= STALE_AFTER:
-                        output = display(value)
+                        output = display_value(value)
             if self.tree.set(key, "value") != output:
                 self.tree.set(key, "value", output)
 
-    def room_values(self):
+    def overlay_values(self):
         now = monotonic()
+        overlay_fields = self.overlays.active_game_fields()
         with self.lock:
             self.room_needs_vitals = self.group.session is not None
+            self.overlay_fields = overlay_fields
             local_query = self.query_enabled
-            measurements = self.snapshot.copy() if self.room_needs_vitals and local_query else {}
-
-        def fresh(key):
-            seen, value = measurements.get(key, (float("-inf"), None))
-            return value if now - seen <= STALE_AFTER else None
-
-        health, oxygen = (
-            gauge_percent(fresh(f"{path}.current"), fresh(f"{path}.max"))
-            for path in VITAL_SIGN_PATHS.values()
-        )
-        return health, oxygen, local_query
+            fresh = {key: value for key, (seen, value) in self.snapshot.items()
+                     if local_query and now - seen <= STALE_AFTER}
+            health = gauge_percent(*(fresh.get(key) for key in HEALTH_FIELDS))
+            if self.last_health == 0 and health is not None and health > 0 and self.life in ("downed", "dead"):
+                self.life = None
+            if health is not None:
+                self.last_health = health
+            life = self.life if local_query and now - self.last_frame_at <= STALE_AFTER else None
+        return fresh, health, life, local_query
 
     def refresh(self):
         self.render()
-        self.group.refresh(*self.room_values())
+        values, health, life, local_query = self.overlay_values()
+        self.group.refresh(health, life, local_query)
+        self.overlays.render(values, self.group.rows)
         with self.lock:
             activation_message = self.activation_message
             self.activation_message = None
@@ -339,6 +368,7 @@ class GroupHelper(ttk.Frame):
             self.reader.close()
         if self.group.session is not None:
             self.group.session.close()
+        self.overlays.close()
         self.window.destroy()
 
 

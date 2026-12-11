@@ -17,6 +17,11 @@ FRESH_FOR = 2.5
 LEAVE_AFTER = 8
 NAME_LENGTH = 24
 MAX_MEMBERS = 32
+LIFE_LABELS = {"alive": "Lebt", "downed": "Kampfunfähig", "dead": "Tot"}
+
+
+def life_state(value):
+    return value if isinstance(value, str) and value in LIFE_LABELS else None
 
 
 class RoomError(Exception):
@@ -59,7 +64,7 @@ class _Player:
     seen: float
     sharing: bool = False
     health: float | None = None
-    oxygen: float | None = None
+    status: str | None = None
 
 
 class _Room:
@@ -87,7 +92,7 @@ class _Room:
             player.seen = now
             player.sharing = body.get("send") is True
             player.health = as_percent(body.get("health")) if player.sharing else None
-            player.oxygen = as_percent(body.get("oxygen")) if player.sharing else None
+            player.status = life_state(body.get("status")) if player.sharing else None
             return {"members": [
                 self._member_view(other, player, now, body.get("receive") is True)
                 for other in self.players.values()
@@ -111,7 +116,7 @@ class _Room:
         return {
             "id": other.id, "name": other.name, "own": other is player, "online": online,
             "sharing": other.sharing, "health": other.health if visible else None,
-            "oxygen": other.oxygen if visible else None,
+            "status": other.status if visible else None,
         }
 
 
@@ -171,9 +176,9 @@ class _RoomClient:
         self.port, secret = parse_code(code)
         self.token = self._post("/join", {"secret": secret, "name": name})["token"]
 
-    def sync(self, send, receive, health, oxygen):
+    def sync(self, send, receive, health, status):
         return self._post("/sync", {"token": self.token, "send": send, "receive": receive,
-                                    "health": health, "oxygen": oxygen})
+                                    "health": health, "status": status})
 
     def close(self):
         self._post("/leave", {"token": self.token})
@@ -199,7 +204,12 @@ class RoomMember:
     online: bool
     sharing: bool
     health: float | None
-    oxygen: float | None
+    status: str | None = None
+
+    @classmethod
+    def from_wire(cls, entry):
+        return cls(entry["id"], entry["name"], entry["own"], entry["online"],
+                   entry["sharing"], as_percent(entry["health"]), life_state(entry.get("status")))
 
 
 @dataclass(frozen=True)
@@ -223,9 +233,9 @@ class RoomSession:
         self.options = (False, True, None, None, 0.0)
         Thread(target=self._run, args=(name, code), daemon=True).start()
 
-    def update(self, send, receive, health, oxygen):
+    def update(self, send, receive, health, status):
         with self.lock:
-            self.options = (send, receive, health, oxygen, monotonic())
+            self.options = (send, receive, health, status, monotonic())
 
     def snapshot(self):
         with self.lock:
@@ -243,11 +253,11 @@ class RoomSession:
             client = _RoomClient(code, name)
             while not self.stop.is_set():
                 with self.lock:
-                    send, receive, health, oxygen, updated = self.options
+                    send, receive, health, status, updated = self.options
                 if not send or monotonic() - updated >= FRESH_FOR:
-                    health = oxygen = None
-                response = client.sync(send, receive, health, oxygen)
-                members = tuple(RoomMember(**entry) for entry in response["members"])
+                    health = status = None
+                response = client.sync(send, receive, health, status)
+                members = tuple(RoomMember.from_wire(entry) for entry in response["members"])
                 with self.lock:
                     self.state = RoomState(code, members)
                 self.stop.wait(POLL)

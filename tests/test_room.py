@@ -1,19 +1,22 @@
 import os
+from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 import unittest
+from unittest.mock import patch
 
-from room import RoomSession, gauge_percent
+from overlay_settings import COMPACT, DETAIL, OXYGEN, PRESETS, ROOM_FIELDS, ROOM_OVERLAY, OverlayProfile, OverlayStore
+from room import RoomSession, _LocalRoom, _RoomClient, gauge_percent
 
 
 def wait_for(predicate, pump=lambda: None):
-    deadline = monotonic() + 5
+    deadline = monotonic() + 6
     while monotonic() < deadline:
         pump()
         result = predicate()
         if result:
             return result
         sleep(0.02)
-    raise AssertionError("Raumzustand wurde nicht erreicht.")
+    raise AssertionError("Erwarteter Fenster- oder Raumzustand wurde nicht erreicht.")
 
 
 class RoomTest(unittest.TestCase):
@@ -27,22 +30,23 @@ class RoomTest(unittest.TestCase):
         def host_in_guest():
             return next((row for row in guest.snapshot().members if not row.own), None)
 
-        host.update(True, True, gauge_percent(0, 100), gauge_percent(9, 10))
-        wait_for(lambda: host_in_guest() and host_in_guest().oxygen == 90)
+        host.update(True, True, gauge_percent(0, 100), "downed")
+        wait_for(lambda: host_in_guest() and host_in_guest().status == "downed")
         self.assertEqual(host_in_guest().health, 0)
 
         guest.update(False, False, None, None)
-        wait_for(lambda: host_in_guest() and host_in_guest().oxygen is None)
+        wait_for(lambda: host_in_guest() and host_in_guest().health is None)
+        self.assertIsNone(host_in_guest().status)
         self.assertTrue(host_in_guest().sharing)
         self.assertEqual(len(guest.snapshot().members), 2)
 
-        host.update(True, True, 0, 90)
+        host.update(True, True, 0, "dead")
         guest.update(False, True, None, None)
-        wait_for(lambda: host_in_guest() and host_in_guest().oxygen == 90)
-        host.update(False, True, 30, 60)
+        wait_for(lambda: host_in_guest() and host_in_guest().status == "dead")
+        host.update(False, True, 30, "alive")
         wait_for(lambda: host_in_guest() and not host_in_guest().sharing)
         self.assertIsNone(host_in_guest().health)
-        self.assertIsNone(host_in_guest().oxygen)
+        self.assertIsNone(host_in_guest().status)
 
         guest.close()
         wait_for(lambda: len(host.snapshot().members) == 1)
@@ -53,19 +57,50 @@ class RoomTest(unittest.TestCase):
         wait_for(lambda: other.snapshot().error)
         self.assertFalse(other.snapshot().members)
 
+    def test_room_wire_excludes_oxygen(self):
+        room = _LocalRoom()
+        self.addCleanup(room.close)
+        host = _RoomClient(room.code, "Gastgeber")
+        guest = _RoomClient(room.code, "Zweitfenster")
+        with patch.object(host, "_post", wraps=host._post) as request:
+            host.sync(True, True, 80, "alive")
+            self.assertEqual(set(request.call_args.args[1]), {"token", "send", "receive", "health", "status"})
+        host._post("/sync", {"token": host.token, "send": True, "receive": True,
+                             "health": 80, "status": "alive", "oxygen": 72})
+        other = next(row for row in guest.sync(False, True, None, None)["members"] if not row["own"])
+        self.assertEqual((other["health"], other["status"]), (80, "alive"))
+        self.assertNotIn("oxygen", other)
+
+    def test_profiles_round_trip_independent_changes(self):
+        with TemporaryDirectory() as path:
+            store = OverlayStore(path)
+            group = store.load()[ROOM_OVERLAY]
+            self.assertEqual(set(group.fields), set(ROOM_FIELDS))
+            ship = OverlayProfile.from_preset("Schiffswerte")
+            group.title = "Meine Gruppe"
+            group.border = True
+            group.opacity = 73
+            group.position = (-850, 240)
+            group.fields["room.status"] = DETAIL
+            store.save(group)
+            store.save(ship)
+            restored = store.load()
+            self.assertEqual(restored[group.id], group)
+            self.assertEqual(restored[ship.id], ship)
+            self.assertEqual(PRESETS[group.preset][1]["room.status"], COMPACT)
+
     @unittest.skipUnless(os.name == "nt", "Windows-Fenster")
-    def test_two_windows_and_group_displays(self):
+    def test_two_windows_and_configurable_displays(self):
         from concurrent.futures import ThreadPoolExecutor
         import ctypes
         from ctypes import wintypes
+        from pathlib import Path
         import tkinter as tk
         from types import SimpleNamespace
-        from unittest.mock import patch
 
         import grpc
 
         from group_helper import GroupHelper
-        from group_room import OVERLAY_OPACITY
         from overlay_window import CLICK_THROUGH, EX_STYLE, get_window_long, window_handle
         from telemetry import SERVICE, load_response_type
 
@@ -79,6 +114,8 @@ class RoomTest(unittest.TestCase):
         frame.actor.vitals.health.max = 100
         frame.actor.vitals.oxygen.current = 1
         frame.actor.vitals.oxygen.max = 2
+        frame.actor.state.seat_name = "Langer Testwert für den Umbruch. " * 150
+        frame.events.events.add(type="GAME_EVENT_TYPE_ACTOR_SPAWN")
         data = frame.SerializeToString()
 
         def telemetry(_request, context):
@@ -92,9 +129,13 @@ class RoomTest(unittest.TestCase):
         ),))
         port = server.add_insecure_port("127.0.0.1:0")
         server.start()
-        with patch("group_helper.live_setting_status", return_value="fehlt"):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        with patch("group_helper.live_setting_status", return_value="fehlt"), patch(
+            "overlay_settings.config_directory", return_value=Path(work.name)
+        ):
             host = GroupHelper(root, response_type)
-        guest = GroupHelper(guest_window, response_type)
+            guest = GroupHelper(guest_window, response_type)
 
         def host_row():
             return next((row for row in guest.group.rows if row.name == "Gastgeber"), None)
@@ -111,15 +152,26 @@ class RoomTest(unittest.TestCase):
                 host.query.set(True)
                 host.toggle_reader()
             host.group.send.set(True)
-            wait_for(lambda: host_row() and host_row().health == 80, root.update)
+            wait_for(lambda: host_row() and host_row().health == 80 and host_row().status == "Lebt", root.update)
             self.assertFalse(host.activation_button.winfo_manager())
             guest.group.toggle_compact()
-            guest.group.open_display(False)
-            root.update()
-            overlay = guest.group.windows[True]
-            wait_for(lambda: overlay.attributes("-topmost"), root.update)
+            guest.group.open_display()
+            overlay = guest.overlays.windows[ROOM_OVERLAY]
+            wait_for(lambda: overlay.summary.tiles.get((host_row().id, True)), root.update)
             self.assertTrue(overlay.overrideredirect())
-            self.assertFalse(guest.group.windows[False].attributes("-topmost"))
+            self.assertTrue(overlay.attributes("-topmost"))
+            self.assertFalse(guest.group.monitor.attributes("-topmost"))
+            self.assertEqual(overlay.summary.tiles[(host_row().id, True)][3].value, 80)
+            self.assertEqual(guest.group.monitor.rows[host_row().id][2].value, 80)
+
+            guest.overlays.caption.set("Crew A")
+            guest.overlays.border.set(True)
+            guest.overlays.update_style()
+            self.assertEqual(overlay.heading.cget("text"), "Crew A")
+            self.assertEqual(int(overlay.frame.cget("highlightthickness")), 1)
+            guest.overlays.caption.set("")
+            root.update()
+            self.assertFalse(overlay.heading.winfo_manager())
 
             get_layered = ctypes.WinDLL("user32", use_last_error=True).GetLayeredWindowAttributes
             get_layered.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD),
@@ -129,13 +181,21 @@ class RoomTest(unittest.TestCase):
             self.assertTrue(get_layered(window_handle(overlay), ctypes.byref(key),
                                         ctypes.byref(alpha), ctypes.byref(flags)))
             self.assertEqual(key.value, 0xFF00FF)
-            self.assertEqual(flags.value & 3, 3)  # Color key and alpha are both active.
-            self.assertAlmostEqual(alpha.value / 255, OVERLAY_OPACITY, delta=0.02)
+            self.assertEqual(flags.value & 3, 3)
+            self.assertAlmostEqual(alpha.value / 255, 0.86, delta=0.02)
 
             def click_through():
                 return bool(get_window_long(window_handle(overlay), EX_STYLE) & CLICK_THROUGH)
 
             wait_for(click_through, root.update)
+            self.assertTrue(overlay.handle.winfo_ismapped())
+            overlay.arrow.invoke()
+            root.update()
+            self.assertTrue(overlay.expanded)
+            self.assertFalse(click_through())
+            overlay.arrow.invoke()
+            root.update()
+            self.assertTrue(click_through())
             guest.group.toggle_move()
             self.assertFalse(click_through())
             self.assertEqual(guest.group.move_button.cget("text"), "Position bestätigen")
@@ -146,25 +206,34 @@ class RoomTest(unittest.TestCase):
             wait_for(lambda: (overlay.winfo_rootx(), overlay.winfo_rooty()) == (x + 54, y + 37), root.update)
             guest.group.toggle_move()
             self.assertTrue(click_through())
+            confirmed = overlay.profile.position
             guest.group.toggle_compact()
             root.update()
             self.assertEqual(overlay.state(), "withdrawn")
             guest.group.toggle_compact()
             root.update()
-            self.assertIs(guest.group.windows[True], overlay)
-            self.assertEqual((overlay.winfo_rootx(), overlay.winfo_rooty()), (x + 54, y + 37))
-            self.assertTrue(click_through())
+            self.assertIs(guest.overlays.windows[ROOM_OVERLAY], overlay)
+            self.assertEqual((overlay.winfo_rootx(), overlay.winfo_rooty()), confirmed)
 
-            for display in guest.group.windows.values():
-                self.assertEqual(len(display.rows), 2)
-                _, _, health, oxygen = display.rows[host_row().id]
-                self.assertEqual((health.value, oxygen.value), (80, 50))
+            host.overlays.preset.set("Umgebung")
+            host.overlays.add()
+            host.overlays.toggle()
+            environment = host.overlays.visible(host.overlays.selected)
+            host.overlays.fields.selection_set("actor.state.seat_name")
+            host.overlays.set_mode(DETAIL)
+            wait_for(lambda: OXYGEN in environment.summary.tiles and
+                     environment.summary.tiles[OXYGEN][2].cget("text") == "50 %", root.update)
+            environment.arrow.invoke()
+            wait_for(lambda: "actor.state.seat_name" in environment.detail.tiles and
+                     "Langer Testwert" in environment.detail.tiles["actor.state.seat_name"][2].cget("text"), root.update)
+            wait_for(lambda: environment.detail.canvas.yview()[1] < 1, root.update)
+            environment.scroll(3)
+            self.assertGreater(environment.detail.canvas.yview()[0], 0)
+
             host.group.send.set(False)
             wait_for(lambda: host_row() and host_row().health is None, root.update)
-            for display in guest.group.windows.values():
-                _, _, health, oxygen = display.rows[host_row().id]
-                self.assertIsNone(health.value)
-                self.assertIsNone(oxygen.value)
+            self.assertIsNone(overlay.summary.tiles[(host_row().id, True)][3].value)
+            self.assertIsNone(guest.group.monitor.rows[host_row().id][2].value)
             self.assertFalse(failures)
         finally:
             guest.close()

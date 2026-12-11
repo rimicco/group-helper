@@ -32,6 +32,9 @@ if WINDOWS:
     set_window_pos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                ctypes.c_int, ctypes.c_int, wintypes.UINT)
     set_window_pos.restype = wintypes.BOOL
+    monitor_from_point = user32.MonitorFromPoint
+    monitor_from_point.argtypes = (wintypes.POINT, wintypes.DWORD)
+    monitor_from_point.restype = wintypes.HANDLE
 
 
 def window_handle(window):
@@ -62,3 +65,9 @@ def move_window(window, x, y):
             raise ctypes.WinError(ctypes.get_last_error())
     else:
         window.geometry(f"{x:+d}{y:+d}")
+
+
+def point_on_screen(window, x, y):
+    if WINDOWS:
+        return bool(monitor_from_point(wintypes.POINT(x, y), 0))
+    return 0 <= x < window.winfo_screenwidth() and 0 <= y < window.winfo_screenheight()

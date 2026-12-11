@@ -1,6 +1,6 @@
 # Telemetrie Helfer
 
-Portabler Gruppenhelfer für Star Citizen. Der Gruppenraum verteilt Gesundheit und Sauerstoff für den ersten Test zwischen Helferfenstern auf demselben PC. Jeder sendende Mitspieler soll seine eigenen Werte per Helfer teilen können. Zuschauer sollen dem Raum auch ohne laufendes Spiel beitreten können.
+Portabler Gruppenhelfer für Star Citizen. Der Gruppenraum verteilt HP und Lebensstatus für den ersten Test zwischen Helferfenstern auf demselben PC. Jeder sendende Mitspieler soll seine eigenen Werte per Helfer teilen können. Zuschauer sollen dem Raum auch ohne laufendes Spiel beitreten können.
 
 ## Windows-Desktopclient
 
@@ -18,17 +18,20 @@ Im Tab **Telemetriefelder** findest du die Rohdaten zum Prüfen. Das gebündelte
 
 1. Im ersten Fenster **Gruppenraum → Raum öffnen** wählen, **Eigene Spieldaten lokal lesen** aktivieren und **Eigene Telemetrie senden** anhaken.
 2. Die EXE ein zweites Mal starten. Einen anderen Anzeigenamen eingeben, den Code aus dem ersten Fenster übernehmen und **Beitreten** klicken. Mit **Telemetrie der Gruppe empfangen** erscheinen die Werte des ersten Fensters.
-3. **Kompakt einblenden** öffnet ein rahmenloses Overlay für den Fenstermodus oder randloses Vollbild. **Ansicht für zweiten Monitor** öffnet ein größeres, frei verschiebbares Fenster. Beide lassen sich gleichzeitig öffnen.
+3. **Gruppenoverlay einblenden** öffnet die konfigurierte Raumansicht. **Ansicht für zweiten Monitor** öffnet ein größeres, frei verschiebbares Gruppenfenster.
 
-#### Kompaktfenster positionieren
+Der Gastgeber hält den Raum offen. Der Raumdienst lauscht auf einem zufälligen Port auf demselben PC. Der Sendehaken gibt HP und den vom Spiel gemeldeten Lebensstatus frei. Der Helfer verwendet Spawn-, Respawn-, Downed- und Dead-Ereignisse, sobald sie im laufenden Stream ankommen. Bei 0 HP ohne eindeutige Meldung steht **Zustand unklar**. Der Sauerstoffwert steht für lokale Overlays und den Telemetrietest zur Verfügung. Die Transportdaten des Raums enthalten keinen Sauerstoffwert.
 
-1. Im Gruppenraum **Overlay verschieben** wählen.
-2. Im Overlay an einer sichtbaren Namens- oder Wertefläche ziehen.
-3. Im Helfer **Position bestätigen** wählen. Danach gehen Mausklicks unter Windows ans Fenster hinter dem Overlay. Mit **Kompakt ausblenden** kannst du das Overlay jederzeit abschalten.
+### Overlays einrichten
 
-Die freien Flächen sind unter Windows vollständig durchsichtig. Namen und Werte liegen auf kleinen Flächen mit 86 % Deckkraft.
+Im Tab **Overlays** über **+ Overlay** eine Vorlage hinzufügen. **Raum, Gruppeninfo Overlay** ist bereits angelegt. Weitere Vorlagen sind **Schiffswerte**, **Umgebung** und **Benutzerdefiniert**.
 
-Der Gastgeber hält den Raum offen. Der Raumdienst lauscht auf einem zufälligen Port auf demselben PC. Das Senden startet erst über den Sendehaken. Gesendet werden ausschließlich die beiden Prozentwerte. Die Gruppenansicht zeigt eigene lokale Werte auch ohne Sendehaken. Beim Abschalten von Senden oder Empfangen verschwinden die jeweiligen Gruppenwerte, während die Teilnehmerliste sichtbar bleibt.
+1. Ein Overlay auswählen, eine optionale **Beschriftung** eingeben, **Rahmen** wählen und die Deckkraft einstellen.
+2. Ein Feld auswählen und auf **Kompakt**, **Aufgeklappt** oder **Aus** setzen. Kompakte Werte erscheinen auch im Detailbereich. Ein Doppelklick wechselt den Modus.
+3. **Einblenden** wählen. Mit **Overlay verschieben** die gewünschte Stelle anziehen und **Position bestätigen**. Der kleine Pfeil im Overlay klappt die scrollbaren Details auf oder zu. Im eingeklappten Overlay gehen Klicks außerhalb des Pfeils unter Windows an das Fenster darunter.
+4. Weitere Overlays auf dieselbe Weise einblenden. Vorlagen, Feldauswahl, Rahmen, Beschriftung, Deckkraft und bestätigte Position werden für das Benutzerkonto gespeichert.
+
+Für die Darstellung über Star Citizen den Fenstermodus oder randloses Vollbild verwenden. Ob Schiffsdaten, Umgebungswerte und Lebensereignisse geliefert werden, hängt vom Spielbuild und der Spielsituation ab.
 
 ### Telemetrie testen
 
@@ -78,3 +81,4 @@ py -3.12 group_helper.py
 - **11.12.2026** · Telemetrietest und Aktivierung der Windows-Benutzereinstellung in den Helfer integriert.
 - **11.12.2026** · In **Telemetrie Helfer** umbenannt. Lokale Gruppenräume, unabhängige Freigabe und Empfang sowie Kompakt- und Zweitmonitoransicht hinzugefügt. Die erstmalige LIVE-Einrichtung ist bei aktivem Stream ausgeblendet.
 - **11.12.2026** · Kompaktansicht rahmenlos und unter Windows transparent gestaltet. Verschieben, Position bestätigen und Ein-/Ausblenden sind im Gruppenraum steuerbar.
+- **11.12.2026** · Mehrere konfigurierbare Overlays mit Vorlagen, Rahmen, Beschriftung, Deckkraft und scrollbaren Details ergänzt. Die Raumfreigabe auf HP und Lebensstatus beschränkt.

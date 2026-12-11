@@ -4,18 +4,15 @@ from dataclasses import dataclass
 import tkinter as tk
 from tkinter import ttk
 
-from overlay_window import WINDOWS, move_window, set_click_through
-from room import RoomError, RoomSession
+from overlay_settings import ROOM_OVERLAY
+from room import LIFE_LABELS, RoomError, RoomSession
 
 SURFACE = "#101a29"
 CARD = "#192738"
 TRACK = "#26384d"
-TRANSPARENCY_KEY = "#ff00ff"
-OVERLAY_OPACITY = 0.86
 TEXT = "#f0f5fc"
 MUTED = "#a7b9ce"
 HEALTH_COLOR = "#246857"
-OXYGEN_COLOR = "#285d87"
 
 
 def percent_text(value):
@@ -28,7 +25,6 @@ class DisplayRow:
     name: str
     status: str
     health: float | None
-    oxygen: float | None
 
 
 class VitalBar(tk.Canvas):
@@ -57,52 +53,26 @@ class VitalBar(tk.Canvas):
 
 
 class GroupDisplay(tk.Toplevel):
-    def __init__(self, parent, compact):
-        super().__init__(parent)
-        self.compact = compact
-        self.moving = False
-        self.drag_origin = None
-        self.surface = TRANSPARENCY_KEY if compact and WINDOWS else SURFACE
-        self.title("Telemetrie Helfer · Kompakt" if compact else "Telemetrie Helfer · Zweitmonitor")
-        self.geometry("430x240+36+80" if compact else "800x530")
-        min_width, min_height = (410, 160) if compact else (540, 260)
-        self.minsize(min_width, min_height)
-        if compact:
-            self.overrideredirect(True)
-            if WINDOWS:
-                self.attributes("-transparentcolor", TRANSPARENCY_KEY)
-            self.attributes("-alpha", OVERLAY_OPACITY)
-            self.attributes("-topmost", True)
-            self.bind("<Map>", self.on_map)
-            self.bind("<ButtonPress-1>", self.start_drag)
-            self.bind("<B1-Motion>", self.drag)
-            self.bind("<ButtonRelease-1>", self.end_drag)
-        self.configure(bg=self.surface)
+    def __init__(self, parent):
+        super().__init__(parent, bg=SURFACE)
+        self.title("Telemetrie Helfer · Zweitmonitor")
+        self.geometry("800x530")
+        self.minsize(540, 260)
         self.rows = {}
         self.caption = tk.StringVar(master=self)
-        title_background = CARD if compact else SURFACE
-        title = tk.Frame(self, bg=title_background, padx=6 if compact else 0)
-        if compact:
-            title.pack(anchor="w", padx=4, pady=(4, 5))
-        else:
-            title.pack(fill="x", padx=12, pady=(10, 8))
-        self.heading = tk.StringVar(master=self, value="Gruppe")
-        tk.Label(title, textvariable=self.heading, bg=title_background, fg=TEXT,
-                 font=("Segoe UI", 10 if compact else 23, "bold")).pack(
-            side="left" if compact else "top", anchor="w", padx=(0, 6) if compact else 0,
-        )
-        tk.Label(title, textvariable=self.caption, bg=title_background, fg=MUTED,
-                 font=("Segoe UI", 9 if compact else 11)).pack(side="left" if compact else "top", anchor="w")
+        tk.Label(self, text="Gruppe", bg=SURFACE, fg=TEXT,
+                 font=("Segoe UI", 23, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
+        tk.Label(self, textvariable=self.caption, bg=SURFACE, fg=MUTED,
+                 font=("Segoe UI", 11)).pack(anchor="w", padx=12, pady=(0, 8))
 
-        panel = tk.Frame(self, bg=self.surface)
-        panel.pack(fill="both", expand=True, padx=4 if compact else 12, pady=(0, 12))
-        self.canvas = tk.Canvas(panel, bg=self.surface, highlightthickness=0, borderwidth=0)
-        if not compact:
-            scroll = ttk.Scrollbar(panel, orient="vertical", command=self.canvas.yview)
-            scroll.pack(side="right", fill="y")
-            self.canvas.configure(yscrollcommand=scroll.set)
+        panel = tk.Frame(self, bg=SURFACE)
+        panel.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        self.canvas = tk.Canvas(panel, bg=SURFACE, highlightthickness=0)
+        scroll = ttk.Scrollbar(panel, orient="vertical", command=self.canvas.yview)
+        scroll.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.body = tk.Frame(self.canvas, bg=self.surface)
+        self.canvas.configure(yscrollcommand=scroll.set)
+        self.body = tk.Frame(self.canvas, bg=SURFACE)
         inner = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
         self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(inner, width=event.width))
         self.body.bind("<Configure>", lambda _event: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
@@ -110,82 +80,51 @@ class GroupDisplay(tk.Toplevel):
         self.bind("<Button-4>", lambda _event: self.canvas.yview_scroll(-1, "units"))
         self.bind("<Button-5>", lambda _event: self.canvas.yview_scroll(1, "units"))
 
-    def on_map(self, event):
-        if event.widget is self:
-            set_click_through(self, not self.moving)
-
-    def set_moving(self, moving):
-        self.moving = moving
-        self.drag_origin = None
-        self.heading.set("Zum Verschieben ziehen" if moving else "Gruppe")
-        self.configure(cursor="fleur" if moving else "")
-        if self.winfo_ismapped():
-            set_click_through(self, not moving)
-
-    def start_drag(self, event):
-        if self.moving:
-            self.drag_origin = (event.x_root, event.y_root, self.winfo_rootx(), self.winfo_rooty())
-
-    def drag(self, event):
-        if self.drag_origin is not None:
-            mouse_x, mouse_y, left, top = self.drag_origin
-            move_window(self, left + event.x_root - mouse_x, top + event.y_root - mouse_y)
-
-    def end_drag(self, _event):
-        self.drag_origin = None
-
     def scroll(self, event):
         if event.delta:
-            units = max(1, abs(event.delta) // 120)
-            self.canvas.yview_scroll(-units if event.delta > 0 else units, "units")
+            self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
     def render(self, caption, rows):
-        if self.caption.get() != caption:
-            self.caption.set(caption)
+        self.caption.set(caption)
         active = {row.id for row in rows}
         for key in self.rows.keys() - active:
-            card, *_ = self.rows.pop(key)
-            card.destroy()
+            self.rows.pop(key)[0].destroy()
         for row in rows:
             if row.id not in self.rows:
                 self.rows[row.id] = self.make_row(row.name)
-            _, status, health, oxygen = self.rows[row.id]
+            _, status, health = self.rows[row.id]
             if status.cget("text") != row.status:
                 status.configure(text=row.status)
             health.update_value(row.health)
-            oxygen.update_value(row.oxygen)
 
     def make_row(self, name):
-        compact = self.compact
-        card = tk.Frame(self.body, bg=self.surface if compact else CARD, padx=0 if compact else 15,
-                        pady=0 if compact else 12)
-        card.pack(fill="x", pady=(0, 5 if compact else 10))
-        details = tk.Frame(card, bg=CARD, padx=6 if compact else 0)
-        details.grid(row=0, column=0, columnspan=1 if compact else 2, sticky="ew")
-        tk.Label(details, text=name, bg=CARD, fg=TEXT,
-                 font=("Segoe UI", 10 if compact else 16, "bold")).pack(anchor="w")
-        status = tk.Label(details, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 8 if compact else 10))
+        card = tk.Frame(self.body, bg=CARD, padx=15, pady=12)
+        card.pack(fill="x", pady=(0, 10))
+        tk.Label(card, text=name, bg=CARD, fg=TEXT, font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        status = tk.Label(card, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 10))
         status.pack(anchor="w")
-        health = VitalBar(card, "HP" if compact else "Gesundheit", HEALTH_COLOR, compact)
-        oxygen = VitalBar(card, "O₂" if compact else "Sauerstoff", OXYGEN_COLOR, compact)
-        if compact:
-            card.grid_columnconfigure(0, weight=3, minsize=128)
-            card.grid_columnconfigure((1, 2), weight=1, minsize=108)
-            health.grid(row=0, column=1, padx=(6, 3), sticky="ew")
-            oxygen.grid(row=0, column=2, padx=(3, 0), sticky="ew")
-        else:
-            card.grid_columnconfigure((0, 1), weight=1, uniform="vitals")
-            health.grid(row=1, column=0, padx=(0, 5), pady=(8, 0), sticky="ew")
-            oxygen.grid(row=1, column=1, padx=(5, 0), pady=(8, 0), sticky="ew")
-        return card, status, health, oxygen
+        health = VitalBar(card, "Gesundheit", HEALTH_COLOR, False)
+        health.pack(fill="x", pady=(8, 0))
+        return card, status, health
+
+
+def character_status(health, status):
+    if status == "alive" and health == 0:
+        return "Zustand unklar"
+    if status in LIFE_LABELS:
+        return LIFE_LABELS[status]
+    if health is None:
+        return "Wartet auf Spieldaten"
+    return "Zustand unklar" if health == 0 else "HP empfangen"
 
 
 class GroupRoom(ttk.Frame):
-    def __init__(self, parent):
+    def __init__(self, parent, overlays):
         super().__init__(parent, padding=12)
+        self.overlays = overlays
         self.session = None
         self.host = False
-        self.windows = {}
+        self.monitor = None
         self.rows = []
         self.connected = False
 
@@ -217,14 +156,14 @@ class GroupRoom(ttk.Frame):
             button.pack(side="left", padx=(0, 6))
         ttk.Label(actions, textvariable=self.clipboard_notice).pack(side="left")
 
-        ttk.Checkbutton(self, text="Eigene Telemetrie senden (Gesundheit und Sauerstoff)",
+        ttk.Checkbutton(self, text="Eigene Telemetrie senden (HP und Status)",
                         variable=self.send).pack(anchor="w")
         ttk.Checkbutton(self, text="Telemetrie der Gruppe empfangen", variable=self.receive).pack(anchor="w")
         ttk.Label(self, textvariable=self.status, wraplength=525).pack(anchor="w", pady=(8, 8))
 
         views = ttk.Frame(self)
         views.pack(fill="x", pady=(0, 8))
-        self.compact_button = ttk.Button(views, text="Kompakt einblenden", command=self.toggle_compact)
+        self.compact_button = ttk.Button(views, text="Gruppenoverlay einblenden", command=self.toggle_compact)
         self.move_button = ttk.Button(views, text="Overlay verschieben", command=self.toggle_move)
         self.monitor_button = ttk.Button(views, text="Ansicht für zweiten Monitor",
                                          command=lambda: self.open_display(False))
@@ -234,9 +173,9 @@ class GroupRoom(ttk.Frame):
 
         roster = ttk.Frame(self)
         roster.pack(fill="both", expand=True)
-        columns = ("name", "health", "oxygen", "status")
+        columns = ("name", "health", "status")
         self.tree = ttk.Treeview(roster, show="headings", columns=columns, height=5)
-        for column, label, width in zip(columns, ("Teilnehmer", "HP", "O₂", "Status"), (135, 60, 60, 200)):
+        for column, label, width in zip(columns, ("Teilnehmer", "HP", "Status"), (135, 60, 200)):
             self.tree.heading(column, text=label)
             self.tree.column(column, width=width, minwidth=48, stretch=column in ("name", "status"))
         self.tree.pack(side="left", fill="both", expand=True)
@@ -265,10 +204,8 @@ class GroupRoom(ttk.Frame):
         self.connected = False
         self.status.set(reason)
         self.clipboard_notice.set("")
-        compact = self.visible_compact()
-        if compact is not None:
-            compact.set_moving(False)
-            compact.withdraw()
+        if self.overlays.visible(ROOM_OVERLAY) is not None:
+            self.overlays.toggle(ROOM_OVERLAY)
         self.apply_button_state()
         self.render_rows([])
 
@@ -279,10 +216,15 @@ class GroupRoom(ttk.Frame):
         for widget in (self.name_entry, self.code_entry):
             widget.state(["readonly" if in_session else "!readonly"])
         self.leave_button.state(["!disabled" if in_session else "disabled"])
-        for widget in (self.copy_button, self.compact_button, self.monitor_button):
+        for widget in (self.copy_button, self.monitor_button):
             widget.state(["!disabled" if self.connected else "disabled"])
-        compact = self.visible_compact()
-        self.compact_button.configure(text="Kompakt ausblenden" if compact is not None else "Kompakt einblenden")
+        self.overlay_controls()
+
+    def overlay_controls(self):
+        compact = self.overlays.visible(ROOM_OVERLAY)
+        self.compact_button.state(["!disabled" if self.connected or compact is not None else "disabled"])
+        self.compact_button.configure(text="Gruppenoverlay ausblenden" if compact is not None
+                                      else "Gruppenoverlay einblenden")
         self.move_button.state(["!disabled" if compact is not None else "disabled"])
         self.move_button.configure(text="Position bestätigen" if compact is not None and compact.moving
                                    else "Overlay verschieben")
@@ -292,48 +234,37 @@ class GroupRoom(ttk.Frame):
         self.clipboard_append(self.code.get())
         self.clipboard_notice.set("Kopiert")
 
-    def open_display(self, compact):
-        display = self.windows.get(compact)
-        if display is None or not display.winfo_exists():
-            display = GroupDisplay(self, compact)
-            self.windows[compact] = display
-            display.render(self.display_caption(), self.rows)
+    def open_display(self, compact=False):
+        if compact:
+            if self.overlays.visible(ROOM_OVERLAY) is None:
+                self.toggle_compact()
+            return
+        if self.monitor is None or not self.monitor.winfo_exists():
+            self.monitor = GroupDisplay(self)
+            self.monitor.render(self.display_caption(), self.rows)
         else:
-            display.deiconify()
-        display.lift()
-        self.apply_button_state()
-
-    def visible_compact(self):
-        display = self.windows.get(True)
-        if display is not None and display.winfo_exists() and display.state() != "withdrawn":
-            return display
-        return None
+            self.monitor.deiconify()
+        self.monitor.lift()
 
     def toggle_compact(self):
-        display = self.visible_compact()
-        if display is None:
-            self.open_display(True)
-        else:
-            display.set_moving(False)
-            display.withdraw()
-            self.apply_button_state()
+        self.overlays.toggle(ROOM_OVERLAY)
+        self.overlay_controls()
 
     def toggle_move(self):
-        display = self.visible_compact()
-        if display is not None:
-            display.set_moving(not display.moving)
-            self.apply_button_state()
+        self.overlays.toggle_move(ROOM_OVERLAY)
+        self.overlay_controls()
 
     def display_caption(self):
         if not self.connected:
             return self.status.get()
         return f"{len(self.rows)} im Raum"
 
-    def refresh(self, health, oxygen, local_query):
+    def refresh(self, health, life, local_query):
+        self.overlay_controls()
         if self.session is None:
             return
         send, receive = self.send.get(), self.receive.get()
-        self.session.update(send, receive, health, oxygen)
+        self.session.update(send, receive, health, life)
         state = self.session.snapshot()
         if state.error:
             self.leave(state.error)
@@ -346,26 +277,22 @@ class GroupRoom(ttk.Frame):
             self.apply_button_state()
         room_status = "Raum geöffnet" if self.host else "Raum verbunden"
         self.status.set(f"{room_status} · {len(state.members)} im Raum · Test auf diesem PC")
-        self.render_rows([self.member_row(member, receive, health, oxygen, local_query) for member in state.members])
+        self.render_rows([self.member_row(member, receive, health, life, local_query) for member in state.members])
 
     @staticmethod
-    def member_row(member, receive, health, oxygen, local_query):
+    def member_row(member, receive, health, life, local_query):
         if member.own:
-            status = "Lokale Abfrage aus"
-            if local_query:
-                status = "Eigene Werte" if health is not None or oxygen is not None else "Wartet auf Spieldaten"
-            return DisplayRow(member.id, f"{member.name} (du)", status, health, oxygen)
+            status = character_status(health, life) if local_query else "Lokale Abfrage aus"
+            return DisplayRow(member.id, f"{member.name} (du)", status, health)
         if not receive:
             status = "Empfang aus"
         elif not member.online:
             status = "Offline"
         elif not member.sharing:
             status = "Teilt keine Telemetrie"
-        elif member.health is None and member.oxygen is None:
-            status = "Wartet auf Spieldaten"
         else:
-            return DisplayRow(member.id, member.name, "Live", member.health, member.oxygen)
-        return DisplayRow(member.id, member.name, status, None, None)
+            return DisplayRow(member.id, member.name, character_status(member.health, member.status), member.health)
+        return DisplayRow(member.id, member.name, status, None)
 
     def render_rows(self, rows):
         if rows != self.rows:
@@ -375,13 +302,10 @@ class GroupRoom(ttk.Frame):
             if removed:
                 self.tree.delete(*removed)
             for row in rows:
-                values = (row.name, percent_text(row.health), percent_text(row.oxygen), row.status)
+                values = (row.name, percent_text(row.health), row.status)
                 if self.tree.exists(row.id):
                     self.tree.item(row.id, values=values)
                 else:
                     self.tree.insert("", "end", iid=row.id, values=values)
-        for compact, display in list(self.windows.items()):
-            if display.winfo_exists():
-                display.render(self.display_caption(), rows)
-            else:
-                del self.windows[compact]
+        if self.monitor is not None and self.monitor.winfo_exists():
+            self.monitor.render(self.display_caption(), rows)
