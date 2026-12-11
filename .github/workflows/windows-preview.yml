@@ -1,0 +1,124 @@
+name: Windows preview release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag for the private Windows test release
+        type: string
+        default: v0.1.0-preview.1
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-preview.yml
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt "pyinstaller>=6,<7"
+      - name: Test Star Citizen telemetry and room features
+        run: python -m unittest discover -s tests -v
+      - name: Verify and stage the official Cloudflare executable
+        shell: pwsh
+        run: |
+          $version = "2026.12.0"
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/download/$version/cloudflared-windows-amd64.exe" -OutFile "cloudflared.exe"
+          $digest = (Get-FileHash -LiteralPath "cloudflared.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -ne "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba") {
+            throw "Unexpected Cloudflare executable hash"
+          }
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/cloudflare/cloudflared/$version/LICENSE" -OutFile "LICENSE-cloudflared.txt"
+      - run: python -m PyInstaller --noconfirm --onedir --windowed --name "Telemetrie Helfer" --add-data "telemetry-schema.b64:." group_helper.py
+      - name: Archive the portable Windows folder and record its hash
+        shell: pwsh
+        run: |
+          $folder = "dist/Telemetrie Helfer"
+          if (-not (Test-Path -LiteralPath "$folder/_internal/telemetry-schema.b64")) {
+            throw "Missing packaged telemetry schema"
+          }
+          Copy-Item -LiteralPath "cloudflared.exe", "LICENSE-cloudflared.txt", "telemetry-schema.LICENSE" -Destination $folder
+          $null = New-Item -ItemType Directory -Path release
+          Compress-Archive -LiteralPath $folder -DestinationPath "release/telemetrie-helfer-windows-x64.zip"
+          $hash = (Get-FileHash -LiteralPath "release/telemetrie-helfer-windows-x64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  telemetrie-helfer-windows-x64.zip" | Set-Content -Encoding ascii -LiteralPath "release/SHA256SUMS.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-preview-candidate
+          path: release/
+          if-no-files-found: error
+
+  scan:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-preview-candidate
+          path: release
+      - name: Check the exact ZIP and its contents with ClamAV
+        shell: bash
+        run: |
+          cd release
+          sha256sum --check SHA256SUMS.txt
+          unzip -q telemetrie-helfer-windows-x64.zip -d payload
+          test -f "payload/Telemetrie Helfer/Telemetrie Helfer.exe"
+          test -f "payload/Telemetrie Helfer/cloudflared.exe"
+          docker pull clamav/clamav:stable
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL \
+            --mount "type=bind,src=$PWD,dst=/scan,readonly" \
+            --entrypoint clamscan clamav/clamav:stable --recursive --infected \
+            --max-filesize=128M --max-scansize=512M --alert-exceeds-max=yes /scan
+          sha256sum --check SHA256SUMS.txt
+
+  publish:
+    needs: scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-preview-candidate
+          path: release
+      - name: Create the scanned preview release in the private repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || 'v0.1.0-preview.1' }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]; then
+            echo "Invalid preview tag" >&2
+            exit 1
+          fi
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" != true ]]; then
+            echo "The release target must be private" >&2
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "This preview version already exists"
+            exit 0
+          fi
+          (
+            cd release
+            sha256sum --check SHA256SUMS.txt
+          )
+          cat > notes.md <<EOF
+          Portable Windows-Testversion für Star Citizen. Lade unter **Assets** die Windows-ZIP herunter, entpacke den gesamten Ordner und starte **Telemetrie Helfer.exe**.
+
+          Der Build enthält die Internet-Räume. Die SHA-256-Prüfsumme steht in **SHA256SUMS.txt**.
+
+          Quellstand $GITHUB_SHA
+          EOF
+          gh release create "$RELEASE_TAG" release/telemetrie-helfer-windows-x64.zip release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Telemetrie Helfer $RELEASE_TAG" --notes-file notes.md
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'
