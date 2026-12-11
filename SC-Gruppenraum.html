@@ -19,6 +19,8 @@ fieldset{border:0;padding:0;margin:20px 0}legend{font-weight:700}button{font:inh
 <label>Anzeigename<input id="name" type="text" value="Rimicco" maxlength="24" required></label>
 <label>Raumcode<input id="code" type="text" placeholder="z. B. DEMO42" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
 <fieldset><legend>Telemetrie</legend>
+<label><input id="query" type="checkbox" aria-describedby="query-help"> Telemetrieabfrage von Star Citizen aktivieren</label>
+<small id="query-help">Aktiviert in der Vorschau die simulierte lokale Abfrage. Senden und Empfangen stellst du separat ein.</small>
 <label><input id="send" type="checkbox"> Eigene Telemetrie senden</label>
 <label><input id="receive" type="checkbox" checked> Telemetrie der Gruppe empfangen</label>
 </fieldset>
@@ -31,7 +33,7 @@ fieldset{border:0;padding:0;margin:20px 0}legend{font-weight:700}button{font:inh
 <div id="empty"><p>Öffne einen Raum oder tritt mit <strong>DEMO42</strong> bei.</p><small>Raumcodes gelten in dieser Vorschau nur im aktuellen Fenster.</small></div>
 <div id="room" hidden>
 <div id="cards"></div>
-<div id="simulation"><label>Eigene Spieldaten <select id="source"><option value="live">Live simulieren</option><option value="waiting">Wartet auf Spieldaten</option><option value="zero">0 % Gesundheit</option><option value="missing">Sauerstoff fehlt</option></select></label></div>
+<div id="simulation"><label>Eigene Spieldaten <select id="source"><option value="live">Live simulieren</option><option value="waiting">Wartet auf Spieldaten</option><option value="zero">0 % Gesundheit</option><option value="missing">Sauerstoff fehlt</option></select></label><div id="local-reading"></div></div>
 <p><button type="button" id="leave">Raum verlassen</button></p>
 </div>
 </section>
@@ -78,6 +80,7 @@ function card(player, showValues) {
     live: showValues ? 'Live · simuliert' : 'Verbunden',
     waiting: 'Wartet auf Spieldaten',
     private: 'Teilt keine Telemetrie',
+    disabled: 'Telemetrieabfrage deaktiviert',
     offline: 'Offline'
   };
   status.textContent = !showValues && player.state !== 'offline' ? 'Verbunden' : statuses[player.state];
@@ -92,12 +95,13 @@ function card(player, showValues) {
 
 function render() {
   if (!activeCode) return;
+  const query = elements.query.checked;
   const send = elements.send.checked;
   const receive = elements.receive.checked;
   const source = elements.source.value;
   const self = {
     name: elements.name.value.trim() + ' (du)',
-    state: !send ? 'private' : source === 'waiting' ? 'waiting' : 'live',
+    state: !send ? 'private' : !query ? 'disabled' : source === 'waiting' ? 'waiting' : 'live',
     hp: source === 'zero' ? 0 : 100,
     oxygen: source === 'missing' ? null : 88
   };
@@ -105,7 +109,11 @@ function render() {
     card(self, true),
     ...teammates.map(player => card(player, receive))
   );
-  elements.simulation.hidden = !send;
+  elements.simulation.hidden = !query;
+  elements['local-reading'].replaceChildren();
+  if (query && !send) {
+    elements['local-reading'].append(card({ ...self, name: 'Lokale Vorschau', state: source === 'waiting' ? 'waiting' : 'live' }, true));
+  }
 }
 
 function setRoom(code) {
@@ -167,6 +175,6 @@ elements.copy.addEventListener('click', async () => {
   }
 });
 
-for (const key of ['send', 'receive', 'source']) elements[key].addEventListener('change', render);
+for (const key of ['query', 'send', 'receive', 'source']) elements[key].addEventListener('change', render);
 </script>
 </html>
