@@ -3,15 +3,17 @@
 import base64
 import math
 from pathlib import Path
+import socket
 import sys
 from threading import Event, Thread
-from time import monotonic
 
 import grpc
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
 from google.protobuf.descriptor import FieldDescriptor
 
-ADDRESS = "127.0.0.1:2942"
+HOST = "127.0.0.1"
+PORT = 2942
+ADDRESS = f"{HOST}:{PORT}"
 SERVICE = "sc.game.telemetry.v1.GameTelemetryService"
 METHOD = f"/{SERVICE}/TelemetryStream"
 STALE_AFTER = 3
@@ -89,10 +91,28 @@ def read_stream(channel, response_type):
     return call(b"", timeout=30)
 
 
+def connection_status(error):
+    code = error.code()
+    if code == grpc.StatusCode.UNAVAILABLE:
+        try:
+            with socket.create_connection((HOST, PORT), timeout=0.5):
+                return "TCP-Port offen, gRPC-Stream nicht erreichbar"
+        except ConnectionRefusedError:
+            return "Kein Dienst am lokalen Telemetrie-Port"
+        except OSError:
+            return "Lokaler Telemetrie-Port nicht erreichbar"
+    if code == grpc.StatusCode.UNIMPLEMENTED:
+        return "Gegenstelle bietet den Star-Citizen-Telemetriestream nicht an"
+    if code == grpc.StatusCode.DEADLINE_EXCEEDED:
+        return "Noch keine Telemetrie-Frames empfangen"
+    return f"gRPC-Fehler ({code.name})"
+
+
 class TelemetryReader:
     def __init__(self, response_type, publish):
         self.stop_event = Event()
-        self.channel = grpc.insecure_channel(ADDRESS)
+        # This endpoint is loopback-only and should bypass configured HTTP proxies.
+        self.channel = grpc.insecure_channel(ADDRESS, options=(("grpc.enable_http_proxy", 0),))
         Thread(target=self._run, args=(response_type, publish), daemon=True).start()
 
     def close(self):
@@ -102,18 +122,19 @@ class TelemetryReader:
     def _run(self, response_type, publish):
         try:
             while not self.stop_event.is_set():
-                publish("Verbinde mit Star Citizen …", None)
+                received_frame = False
                 try:
-                    start = monotonic()
                     for frame in read_stream(self.channel, response_type):
+                        received_frame = True
                         publish("Stream verbunden", frame)
                     if not self.stop_event.is_set():
                         publish("Stream beendet · neuer Versuch …", None)
                 except grpc.RpcError as error:
-                    if not self.stop_event.is_set():
-                        if error.code() == grpc.StatusCode.DEADLINE_EXCEEDED and monotonic() - start >= 29:
-                            continue
-                        publish(f"Neuer Verbindungsversuch ({error.code().name})", None)
+                    if self.stop_event.is_set():
+                        break
+                    if received_frame and error.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
+                        continue
+                    publish(connection_status(error), None)
                 self.stop_event.wait(2)
         finally:
             self.channel.close()
