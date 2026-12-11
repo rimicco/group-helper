@@ -1,6 +1,5 @@
 """Desktop window for individually selected Star Citizen telemetry fields."""
 
-from subprocess import SubprocessError
 import sys
 from threading import Lock, Thread
 from time import monotonic
@@ -31,6 +30,10 @@ LIFE_EVENTS = {
     "GAME_EVENT_TYPE_ACTOR_DOWNED": "downed",
     "GAME_EVENT_TYPE_ACTOR_DEAD": "dead",
 }
+LIVE_START_NOTICE = (
+    "LIVE-Telemetrie ist für dein Windows-Konto eingerichtet. Falls Spiel oder RSI Launcher bereits laufen, "
+    "beende beide vollständig, auch den Launcher im Infobereich. Starte anschließend den Launcher und das Spiel."
+)
 
 
 def reported_life(events):
@@ -71,9 +74,8 @@ class GroupHelper(ttk.Frame):
         self.last_health = None
         self.check = None
         self.check_timer = None
-        self.activation_message = None
-        self.live_setup_done = live_setting_status() == "aktiviert"
-        self.live_setup_notice = False
+        self.live_setup_thread = None
+        self.live_setup_notice = ""
         self.fields = {}
         self.enabled = set()
 
@@ -95,11 +97,6 @@ class GroupHelper(ttk.Frame):
         actions.pack(anchor="w", pady=(0, 6))
         self.check_button = ttk.Button(actions, text="Telemetrie testen", command=self.start_check)
         self.check_button.pack(side="left")
-        self.activation_button = None
-        if sys.platform == "win32":
-            self.activation_button = ttk.Button(
-                actions, text="LIVE erstmalig einrichten", command=self.activate_live,
-            )
         self.notice = tk.StringVar()
         ttk.Label(self, textvariable=self.notice, wraplength=530).pack(anchor="w", pady=(0, 6))
 
@@ -194,6 +191,8 @@ class GroupHelper(ttk.Frame):
             self.life = self.last_health = None
             self.last_frame_at = 0.0
         self.sync_reader()
+        if self.query_enabled and sys.platform == "win32":
+            self.setup_live_telemetry()
         self.render()
 
     def sync_reader(self):
@@ -245,18 +244,11 @@ class GroupHelper(ttk.Frame):
 
         self.reader = TelemetryReader(self.response_type, publish)
 
-    def set_diagnostic_controls(self, busy):
-        state = ["disabled" if busy else "!disabled"]
-        self.check_button.state(state)
-        if self.activation_button is not None:
-            self.activation_button.state(state)
-
     def start_check(self):
         check = TelemetryCheck(self.fields)
         with self.lock:
             self.check = check
-        self.set_diagnostic_controls(True)
-        self.live_setup_notice = False
+        self.check_button.state(["disabled"])
         self.notice.set(f"Telemetrietest läuft ({CHECK_SECONDS} Sekunden) …")
         self.sync_reader()
 
@@ -276,25 +268,33 @@ class GroupHelper(ttk.Frame):
             self.check = None
         self.sync_reader()
         self.render()
-        self.set_diagnostic_controls(False)
-        self.notice.set("")
+        self.check_button.state(["!disabled"])
         messagebox.showinfo("Telemetrietest", check.report(connection), parent=self.window)
 
-    def activate_live(self):
-        self.set_diagnostic_controls(True)
-        self.notice.set("LIVE-Einstellung wird für dein Windows-Konto gespeichert …")
+    def setup_live_telemetry(self):
+        if self.live_setup_thread is not None and self.live_setup_thread.is_alive():
+            return
+        with self.lock:
+            self.live_setup_notice = "LIVE-Einstellung wird geprüft …"
 
-        def activate():
-            try:
-                enable_live_telemetry()
-            except (OSError, SubprocessError):
-                result = (False, "Windows konnte die LIVE-Einstellung nicht bestätigen.")
-            else:
-                result = (True, "Windows-Einstellung gespeichert. Starte Spiel und Launcher neu, falls der Stream fehlt.")
+        def setup():
+            message = ""
+            if port_error() is not None:
+                with self.lock:
+                    needs_setup = self.query_enabled and self.connection != "Stream verbunden"
+                if needs_setup:
+                    try:
+                        enable_live_telemetry()
+                    except OSError:
+                        message = ("Windows konnte die LIVE-Einstellung nicht speichern. "
+                                   "Schalte die lokale Abfrage aus und wieder ein, um es erneut zu versuchen.")
+                    else:
+                        message = LIVE_START_NOTICE
             with self.lock:
-                self.activation_message = result
+                self.live_setup_notice = message if self.connection != "Stream verbunden" else ""
 
-        Thread(target=activate, daemon=True).start()
+        self.live_setup_thread = Thread(target=setup, daemon=True)
+        self.live_setup_thread.start()
 
     def render(self):
         now = monotonic()
@@ -339,28 +339,18 @@ class GroupHelper(ttk.Frame):
         self.group.refresh(health, life, local_query)
         self.overlays.render(values, self.group.rows)
         with self.lock:
-            activation_message = self.activation_message
-            self.activation_message = None
-            connected = self.connection == "Stream verbunden"
-        if activation_message is not None:
-            success, text = activation_message
-            self.live_setup_done |= success
-            self.live_setup_notice = success
-            self.notice.set(text)
-            self.set_diagnostic_controls(False)
-        if connected and self.live_setup_notice:
-            self.notice.set("")
-            self.live_setup_notice = False
-        if self.activation_button is not None:
-            show_setup = not (connected or self.live_setup_done)
-            visible = bool(self.activation_button.winfo_manager())
-            if show_setup and not visible:
-                self.activation_button.pack(side="left", padx=(8, 0))
-            elif visible and not show_setup:
-                self.activation_button.pack_forget()
+            if self.connection == "Stream verbunden":
+                self.live_setup_notice = ""
+            notice = self.live_setup_notice if self.query_enabled else ""
+            if self.check is not None:
+                notice = f"Telemetrietest läuft ({CHECK_SECONDS} Sekunden) …"
+        if self.notice.get() != notice:
+            self.notice.set(notice)
         self.timer = self.after(150, self.refresh)
 
     def close(self):
+        with self.lock:
+            self.query_enabled = False
         self.after_cancel(self.timer)
         if self.check_timer is not None:
             self.after_cancel(self.check_timer)

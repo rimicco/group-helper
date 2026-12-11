@@ -2,10 +2,8 @@
 
 import base64
 import math
-import os
 from pathlib import Path
 import socket
-import subprocess
 import sys
 from threading import Event, Thread
 
@@ -22,6 +20,7 @@ STALE_AFTER = 3
 CHECK_SECONDS = 5
 MISSING = object()
 LIVE_TELEMETRY_FLAG = "GRPC_CLIENT_SERVER_ENABLED"
+WINDOWS_USER_ENVIRONMENT = "Environment"
 VITAL_SIGN_PATHS = {
     "Gesundheit": "actor.vitals.health",
     "Sauerstoff": "actor.vitals.oxygen",
@@ -118,7 +117,7 @@ def live_setting_status():
     import winreg
 
     try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_USER_ENVIRONMENT) as key:
             value, _ = winreg.QueryValueEx(key, LIVE_TELEMETRY_FLAG)
     except FileNotFoundError:
         return "fehlt"
@@ -128,14 +127,31 @@ def live_setting_status():
 
 
 def enable_live_telemetry():
-    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-    subprocess.run(
-        [str(system_root / "System32" / "setx.exe"), LIVE_TELEMETRY_FLAG, "true"],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW, timeout=8, check=True,
-    )
+    import winreg
+
+    if live_setting_status() == "aktiviert":
+        return
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WINDOWS_USER_ENVIRONMENT, 0, winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, LIVE_TELEMETRY_FLAG, 0, winreg.REG_SZ, "true")
     if live_setting_status() != "aktiviert":
         raise OSError("Die Windows-Benutzereinstellung konnte nicht bestätigt werden.")
+    _notify_windows_environment_changed()
+
+
+def _notify_windows_environment_changed():
+    import ctypes
+    from ctypes import wintypes
+
+    broadcast = 0xFFFF  # HWND_BROADCAST
+    setting_change = 0x001A  # WM_SETTINGCHANGE
+    abort_if_hung = 0x0002  # SMTO_ABORTIFHUNG
+    environment = ctypes.c_wchar_p("Environment")
+    send_message = ctypes.WinDLL("user32").SendMessageTimeoutW
+    send_message.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                             wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t))
+    send_message.restype = ctypes.c_ssize_t
+    send_message(broadcast, setting_change, 0, ctypes.cast(environment, ctypes.c_void_p).value,
+                 abort_if_hung, 250, None)
 
 
 class TelemetryCheck:

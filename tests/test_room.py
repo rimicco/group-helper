@@ -163,6 +163,46 @@ class RoomTest(unittest.TestCase):
             self.assertEqual(restored[ship.id], ship)
             self.assertEqual(PRESETS[group.preset][1]["room.status"], COMPACT)
 
+    @unittest.skipUnless(os.name == "nt", "Windows-Einrichtung")
+    def test_local_query_configures_live_telemetry_for_the_user(self):
+        from pathlib import Path
+        import tkinter as tk
+        from uuid import uuid4
+        import winreg
+
+        from group_helper import GroupHelper, LIVE_START_NOTICE
+        from telemetry import LIVE_TELEMETRY_FLAG, enable_live_telemetry, live_setting_status, load_response_type
+
+        environment_key = rf"Software\TelemetrieHelfer-Test-{uuid4().hex}"
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, environment_key):
+            pass
+        self.addCleanup(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, environment_key)
+
+        root = tk.Tk()
+        response_type = load_response_type()
+        with TemporaryDirectory() as config, patch("overlay_settings.config_directory", return_value=Path(config)), patch(
+            "telemetry.WINDOWS_USER_ENVIRONMENT", environment_key
+        ), patch("telemetry._notify_windows_environment_changed") as notify, patch(
+            "group_helper.port_error", return_value="Kein Dienst am lokalen Telemetrie-Port"
+        ), patch("group_helper.TelemetryReader") as reader:
+            app = GroupHelper(root, response_type)
+            try:
+                self.assertEqual(live_setting_status(), "fehlt")
+                app.query.set(True)
+                app.toggle_reader()
+                wait_for(lambda: app.notice.get() == LIVE_START_NOTICE, root.update)
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, environment_key) as key:
+                    self.assertEqual(winreg.QueryValueEx(key, LIVE_TELEMETRY_FLAG), ("true", winreg.REG_SZ))
+                enable_live_telemetry()
+                notify.assert_called_once_with()
+
+                publish = reader.call_args.args[1]
+                publish("Stream verbunden", response_type())
+                wait_for(lambda: not app.notice.get(), root.update)
+                self.assertEqual(live_setting_status(), "aktiviert")
+            finally:
+                app.close()
+
     @unittest.skipUnless(os.name == "nt", "Windows-Fenster")
     def test_two_windows_and_configurable_displays(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -205,9 +245,7 @@ class RoomTest(unittest.TestCase):
         server.start()
         work = TemporaryDirectory()
         self.addCleanup(work.cleanup)
-        with patch("group_helper.live_setting_status", return_value="fehlt"), patch(
-            "overlay_settings.config_directory", return_value=Path(work.name)
-        ):
+        with patch("overlay_settings.config_directory", return_value=Path(work.name)):
             host = GroupHelper(root, response_type)
             guest = GroupHelper(guest_window, response_type)
 
@@ -222,12 +260,16 @@ class RoomTest(unittest.TestCase):
             guest.group.code.set(host.group.code.get())
             guest.group.connect(False)
             wait_for(lambda: len(host.group.rows) == len(guest.group.rows) == 2, root.update)
-            with patch("telemetry.ADDRESS", f"127.0.0.1:{port}"):
+            with patch("telemetry.ADDRESS", f"127.0.0.1:{port}"), patch(
+                "telemetry.PORT", port
+            ), patch("group_helper.enable_live_telemetry") as setup_live:
                 host.query.set(True)
                 host.toggle_reader()
-            host.group.send.set(True)
-            wait_for(lambda: host_row() and host_row().health == 80 and host_row().status == "Lebt", root.update)
-            self.assertFalse(host.activation_button.winfo_manager())
+                host.group.send.set(True)
+                wait_for(lambda: host_row() and host_row().health == 80 and host_row().status == "Lebt", root.update)
+                wait_for(lambda: not host.live_setup_thread.is_alive(), root.update)
+                setup_live.assert_not_called()
+                self.assertFalse(host.notice.get())
             guest.group.toggle_compact()
             guest.group.open_display()
             overlay = guest.overlays.windows[ROOM_OVERLAY]
