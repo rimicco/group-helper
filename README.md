@@ -14,7 +14,19 @@ Die Haken steuern die lokale Auswertung. Der Spielclient liefert weiter einen ge
 
 Das gebündelte Schema stammt aus [SC Telemetry Deck](https://github.com/Sokren/sc-telemetry-deck/blob/main/schema/sc_extrait.desc) (Git-Blob `b0e9407b00cf4b6dfbe858c975fa71afd210c21e`, [MPL 2.0](telemetry-schema.LICENSE)). Ein kompatibles binäres Descriptor-Set kann als `telemetry-schema.desc` neben der EXE oder der Python-Datei abgelegt werden. Senden und Empfangen werden mit dem Gruppendienst freigeschaltet.
 
-Falls der Stream in 4.10.3 LIVE nicht erreichbar ist, den RSI Launcher vollständig beenden, in PowerShell `setx GRPC_CLIENT_SERVER_ENABLED true` ausführen und anschließend Launcher und Spiel neu starten. Die Unterstützung in 5.0 hängt vom jeweiligen Spielbuild ab. Community-Referenzen sind [SC Telemetry Deck](https://github.com/Sokren/sc-telemetry-deck) und die [Beschreibung des Protobuf-Formats](https://gist.github.com/zolij/5191b9c4ca28c6b476bb679dca34e2a9).
+### Telemetrieverbindung prüfen
+
+Bei **4.10.3 LIVE** Star Citizen und den RSI Launcher beenden, auch das Launcher-Symbol im Windows-Infobereich. In PowerShell einmal `setx GRPC_CLIENT_SERVER_ENABLED true` ausführen, dann Launcher und Spiel neu starten und mit einem Charakter ins Spiel laden. Für **5.0 PTU** ist die Verfügbarkeit des lokalen Dienstes vom Build abhängig. Die Community hat für mehrere PTU-Builds einen deaktivierten Dienst gemeldet. In der `Game.log` des laufenden Spielkanals zeigt ein Eintrag mit `Local services server is running` den tatsächlichen Endpunkt. [Community-Dokumentation zur Aktivierung und den PTU-Builds](https://github.com/Sokren/sc-telemetry-deck#1-enable-telemetry-in-star-citizen).
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 2942 -InformationLevel Quiet
+```
+
+- **Kein Dienst am lokalen Telemetrie-Port** bedeutet, dass die lokale TCP-Verbindung abgelehnt wurde.
+- **TCP-Port offen, gRPC-Stream nicht erreichbar** bedeutet, dass TCP antwortet, der gRPC-Aufruf aber fehlschlägt. Im Spiel-Log prüfen, welcher Port zum GameTelemetryService gehört.
+- **Stream verbunden** bedeutet, dass der Helfer Telemetrie-Frames empfängt. Einzelne Felder hängen weiterhin vom Spielzustand und vom Build ab.
+
+Der Helfer verwendet für den lokalen Endpunkt eine direkte Verbindung ohne HTTP-Proxy.
 
 ### Aus dem Quellcode starten
 
@@ -49,3 +61,4 @@ py -3.12 group_helper.py
 - **11.12.2026** · Windows-Starter für die lokale Vorschau ergänzt.
 - **11.12.2026** · Aufklappbaren Telemetriebaum mit Einzelauswahl und austauschbarem Descriptor-Set ergänzt.
 - **11.12.2026** · Größere Kästchen mit mehr Innenabstand und höherem Kontrast für die Feldauswahl ergänzt.
+- **11.12.2026** · Verbindung direkt über Loopback hergestellt und fehlenden TCP-Listener, fehlende RPC-Methode und offenen Port mit gRPC-Fehler getrennt gemeldet.
