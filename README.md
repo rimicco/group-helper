@@ -8,7 +8,7 @@ Portabler Gruppenhelfer für Star Citizen. Ziel ist ein gemeinsames Fenster für
 2. Das Artefakt **group-helper-windows-x64** herunterladen und entpacken. Für das private Repository ist die Anmeldung bei GitHub erforderlich.
 3. **group-helper.exe** starten und **Telemetrieabfrage von Star Citizen aktivieren** anhaken.
 
-Der Desktopclient nutzt den lokalen gRPC-Telemetriestream auf `127.0.0.1:2942`. Der Telemetriebaum enthält 179 Einzelpfade aus dem beigefügten Schema in acht aufklappbaren Gruppen. Aktiviere jedes Feld per Haken oder Leertaste. Gesundheit und Sauerstoff sind mit ihren Rohwerten für Ist und Maximum vorausgewählt. Wiederholte Werte werden als Listen angezeigt. Doppelklick auf einen Wert öffnet die vollständige Anzeige.
+Der Desktopclient nutzt den lokalen gRPC-Telemetriestream auf `127.0.0.1:2942`. Der Telemetriebaum enthält 179 Einzelpfade aus dem beigefügten Schema in acht aufklappbaren Gruppen. Aktiviere jedes Feld per Klick auf das Kästchen neben dem Feldnamen oder mit der Leertaste. Gesundheit und Sauerstoff sind mit ihren Rohwerten für Ist und Maximum vorausgewählt. Wiederholte Werte werden als Listen angezeigt. Doppelklick auf einen Wert öffnet die vollständige Anzeige.
 
 Die Haken steuern die lokale Auswertung. Der Spielclient liefert weiter einen gemeinsamen Stream. Aktivierte Felder zeigen ohne frische Werte **Keine aktuellen Daten**. Bei vorhandener übergeordneter Nachricht behandelt die App implizite Protobuf-Standardwerte wie 0 und false nach dem Schema. Die Anzahl und Auswahl der tatsächlich gelieferten Felder hängt vom Spielbuild und der Spielsituation ab.
 
@@ -48,3 +48,4 @@ py -3.12 group_helper.py
 - **11.12.2026** · Windows-Desktopclient mit lokalem gRPC-Leser hinzugefügt. gRPC-Integration mit einem lokalen Testserver geprüft. Die bisherigen HTML- und CMD-Dateien dokumentieren den frühen Entwurf.
 - **11.12.2026** · Windows-Starter für die lokale Vorschau ergänzt.
 - **11.12.2026** · Aufklappbaren Telemetriebaum mit Einzelauswahl und austauschbarem Descriptor-Set ergänzt.
+- **11.12.2026** · Größere Kästchen mit mehr Innenabstand und höherem Kontrast für die Feldauswahl ergänzt.
