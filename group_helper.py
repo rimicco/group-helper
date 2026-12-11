@@ -27,6 +27,21 @@ def display(value):
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+def checkbox_image(master, checked, scale):
+    image = tk.PhotoImage(master=master, width=round(27 * scale), height=round(22 * scale))
+
+    def rectangle(color, *bounds):
+        image.put(color, to=tuple(round(point * scale) for point in bounds))
+
+    rectangle("#285c52" if checked else "#53677b", 1, 1, 21, 21)
+    rectangle("#166a54" if checked else "#ffffff", 3, 3, 19, 19)
+    if checked:
+        for x, y in ((6, 10), (7, 11), (8, 12), (9, 13), (10, 12),
+                     (11, 11), (12, 10), (13, 9), (14, 8), (15, 7)):
+            rectangle("#ffffff", x, y, x + 2, y + 2)
+    return image
+
+
 class GroupHelper(ttk.Frame):
     def __init__(self, window, response_type):
         super().__init__(window, padding=20)
@@ -58,19 +73,20 @@ class GroupHelper(ttk.Frame):
         ttk.Label(self, textvariable=self.status).pack(anchor="w", pady=(8, 12))
 
         ttk.Label(self, text="Telemetriefelder", font=("Segoe UI", 12, "bold")).pack(anchor="w")
-        ttk.Label(self, text="Gruppe aufklappen. Haken anklicken oder Feld auswählen und Leertaste drücken.").pack(
+        ttk.Label(self, text="Gruppe aufklappen. Kästchen anklicken oder Feld auswählen und Leertaste drücken.").pack(
             anchor="w", pady=(2, 6)
         )
         panel = ttk.Frame(self)
         panel.pack(fill="both", expand=True)
         panel.rowconfigure(0, weight=1)
         panel.columnconfigure(0, weight=1)
-        self.tree = ttk.Treeview(panel, columns=("active", "value"), selectmode="browse")
+        scale = max(1, self.winfo_fpixels("1i") / 96)
+        self.checkbox_images = {checked: checkbox_image(self, checked, scale) for checked in (False, True)}
+        ttk.Style(self).configure("Telemetry.Treeview", rowheight=round(30 * scale))
+        self.tree = ttk.Treeview(panel, columns=("value",), selectmode="browse", style="Telemetry.Treeview")
         self.tree.heading("#0", text="Feld")
-        self.tree.heading("active", text="Lesen")
         self.tree.heading("value", text="Letzter aktueller Wert")
         self.tree.column("#0", width=340, minwidth=200)
-        self.tree.column("active", width=62, stretch=False, anchor="center")
         self.tree.column("value", width=360, minwidth=170)
         self.tree.grid(row=0, column=0, sticky="nsew")
         scroll = ttk.Scrollbar(panel, orient="vertical", command=self.tree.yview)
@@ -97,13 +113,14 @@ class GroupHelper(ttk.Frame):
             leaf = path[-1]
             key = f"{parent}.{leaf.name}" if parent else leaf.name
             self.fields[key] = path
-            if key in DEFAULT_FIELDS:
+            checked = key in DEFAULT_FIELDS
+            if checked:
                 self.enabled.add(key)
-            self.tree.insert(parent, "end", iid=key, text=leaf.name,
-                             values=("☑", "Warte auf Daten") if key in self.enabled else ("☐", "Aus"))
+            self.tree.insert(parent, "end", iid=key, text=leaf.name, image=self.checkbox_images[checked],
+                             values=("Abfrage aus" if checked else "Aus",))
 
     def toggle_click(self, event):
-        if self.tree.identify_column(event.x) == "#1":
+        if self.tree.identify_element(event.x, event.y).rsplit(".", 1)[-1] == "image":
             self.toggle_field(self.tree.identify_row(event.y))
 
     def toggle_key(self, _event):
@@ -111,7 +128,7 @@ class GroupHelper(ttk.Frame):
         return "break"
 
     def inspect(self, event):
-        if self.tree.identify_column(event.x) != "#2":
+        if self.tree.identify_column(event.x) != "#1":
             return
         field = self.tree.identify_row(event.y)
         if field in self.fields:
@@ -121,11 +138,13 @@ class GroupHelper(ttk.Frame):
         if field not in self.fields:
             return
         with self.lock:
-            if field in self.enabled:
+            checked = field not in self.enabled
+            if checked:
+                self.enabled.add(field)
+            else:
                 self.enabled.remove(field)
                 self.snapshot.pop(field, None)
-            else:
-                self.enabled.add(field)
+        self.tree.item(field, image=self.checkbox_images[checked])
         self.render()
 
     def toggle_reader(self):
@@ -164,16 +183,15 @@ class GroupHelper(ttk.Frame):
         self.status.set(f"{status} · {ADDRESS} · {len(enabled)}/{len(self.fields)} Felder")
         for key in self.fields:
             if key not in enabled:
-                values = ("☐", "Aus")
+                output = "Aus"
             else:
                 output = "Abfrage aus" if self.reader is None else "Keine aktuellen Daten"
                 if key in readings:
                     timestamp, value = readings[key]
                     if now - timestamp <= STALE_AFTER:
                         output = display(value)
-                values = ("☑", output)
-            if tuple(self.tree.item(key, "values")) != values:
-                self.tree.item(key, values=values)
+            if self.tree.set(key, "value") != output:
+                self.tree.set(key, "value", output)
 
     def refresh(self):
         self.render()
