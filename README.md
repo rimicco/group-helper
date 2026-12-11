@@ -6,6 +6,14 @@ Portabler Gruppenhelfer für Star Citizen. Ziel ist ein gemeinsames Fenster für
 
 Die [HTML-Vorschau](SC-Gruppenraum.html) herunterladen und lokal im Browser öffnen. Mit `DEMO42` beitreten oder über **Raum öffnen** einen Demo-Code erzeugen. Die Vorschau simuliert die Verbindung und die Spieldaten im aktuellen Fenster. Die JavaScript-Syntax wurde geprüft. Ein vollständiger Browsertest steht aus.
 
+## Start unter Windows
+
+1. Das Repository über **Code → Download ZIP** herunterladen und vollständig entpacken.
+2. `Start-Group-Helper.cmd` im entpackten Ordner doppelklicken. Der Starter öffnet die Vorschau nach Möglichkeit in einem eigenen Microsoft-Edge-Fenster. Falls Edge nicht gefunden wird oder der Startaufruf fehlschlägt, verwendet er den Standardbrowser.
+3. Mit `DEMO42` beitreten oder **Raum öffnen** wählen.
+
+Die HTML-Datei muss im selben Ordner wie der Starter liegen. Die Vorschau benötigt keine zusätzliche Installation und keine Administratorrechte. Der Start auf einem Windows-System steht noch zur Prüfung aus.
+
 ## Designentscheidungen
 
 - **Raum öffnen** und **Beitreten** sind eigenständige Aktionen.
@@ -26,3 +34,4 @@ Die [HTML-Vorschau](SC-Gruppenraum.html) herunterladen und lokal im Browser öff
 ## Entwicklungsverlauf
 
 - **11.12.2026** · Verbindungsablauf und Standardwerte festgelegt. Klickbare Vorschau mit simulierten Gruppendaten erstellt. Die lokale Telemetrieabfrage als dritten Schalter ergänzt.
+- **11.12.2026** · Windows-Starter für die lokale Vorschau ergänzt.
