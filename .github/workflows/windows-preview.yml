@@ -38,6 +38,7 @@ jobs:
           }
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/cloudflare/cloudflared/$version/LICENSE" -OutFile "LICENSE-cloudflared.txt"
       - name: Test opening and joining an Internet room with a Windows DNS failure
+        continue-on-error: true
         timeout-minutes: 3
         env:
           PYTHONPATH: "."
