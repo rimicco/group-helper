@@ -1,91 +1,119 @@
-"""Read the local, server-streaming Star Citizen telemetry RPC."""
+"""Read and inspect the Star Citizen telemetry stream using its descriptor set."""
 
+import base64
 import math
+from pathlib import Path
+import sys
+from threading import Event, Thread
+from time import monotonic
 
 import grpc
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
+from google.protobuf.descriptor import FieldDescriptor
 
 ADDRESS = "127.0.0.1:2942"
-METHOD = "/sc.game.telemetry.v1.GameTelemetryService/TelemetryStream"
+SERVICE = "sc.game.telemetry.v1.GameTelemetryService"
+METHOD = f"/{SERVICE}/TelemetryStream"
+STALE_AFTER = 3
+MISSING = object()
 
 
-def _response_type():
-    # Only the fields used by this app. Other fields are ignored by Protobuf.
-    schema = descriptor_pb2.FileDescriptorProto(name="telemetry_subset.proto", syntax="proto3")
-    field = descriptor_pb2.FieldDescriptorProto
-    for name, fields in {
-        "Gauge": [("current", 1, None), ("max", 2, None)],
-        "ActorVitals": [("health", 1, "Gauge"), ("oxygen", 2, "Gauge")],
-        "ActorFrame": [("vitals", 1, "ActorVitals")],
-        "Response": [("actor", 6, "ActorFrame")],
-    }.items():
-        message = schema.message_type.add(name=name)
-        for key, number, target in fields:
-            value = message.field.add(name=key, number=number, label=field.LABEL_OPTIONAL)
-            value.type = field.TYPE_MESSAGE if target else field.TYPE_FLOAT
-            if target:
-                value.type_name = "." + target
+def load_response_type():
+    # A descriptor matching a newer build can be supplied alongside the portable app.
+    app_dir = Path(sys.executable if getattr(sys, "frozen", False) else __file__).parent
+    override = app_dir / "telemetry-schema.desc"
+    if override.is_file():
+        data = override.read_bytes()
+    else:
+        bundled = Path(__file__).with_name("telemetry-schema.b64")
+        data = base64.b64decode(bundled.read_bytes())
+
+    files = descriptor_pb2.FileDescriptorSet.FromString(data)
     pool = descriptor_pool.DescriptorPool()
-    pool.Add(schema)
-    return message_factory.GetMessageClass(pool.FindMessageTypeByName("Response"))
+    pending = {file.name: file for file in files.file}
+    while pending:
+        ready = [file for file in pending.values() if not any(dep in pending for dep in file.dependency)]
+        if not ready:
+            raise ValueError("Zyklische Abhängigkeiten im Telemetrieschema.")
+        for file in ready:
+            pool.Add(file)
+            del pending[file.name]
+    method = pool.FindServiceByName(SERVICE).FindMethodByName("TelemetryStream")
+    if not method.server_streaming or method.client_streaming or method.input_type.fields:
+        raise ValueError("Dieses Schema beschreibt einen inkompatiblen Telemetriestream.")
+    return message_factory.GetMessageClass(method.output_type)
 
 
-Response = _response_type()
-
-
-def _percentage(vitals, name):
-    if not vitals.HasField(name):
-        return None
-    gauge = getattr(vitals, name)
-    if not math.isfinite(gauge.current) or not math.isfinite(gauge.max) or gauge.max <= 0:
-        return None
-    return min(100, max(0, 100 * gauge.current / gauge.max))
-
-
-def read_stream(channel):
-    call = channel.unary_stream(METHOD, response_deserializer=Response.FromString)
-    # TelemetryStreamRequest is an empty Protobuf message.
-    for frame in call(b"", timeout=30):
-        if frame.HasField("actor") and frame.actor.HasField("vitals"):
-            yield tuple(_percentage(frame.actor.vitals, key) for key in ("health", "oxygen"))
+def catalog(descriptor, prefix=(), ancestors=()):
+    for field in descriptor.fields:
+        path = (*prefix, field)
+        if field.message_type and not field.message_type.GetOptions().map_entry:
+            if field.message_type not in (*ancestors, descriptor):
+                yield from catalog(field.message_type, path, (*ancestors, descriptor))
         else:
-            yield None
+            yield path
+
+
+def field_value(message, path):
+    field, *tail = path
+    if field.has_presence and not message.HasField(field.name):
+        return MISSING
+    value = getattr(message, field.name)
+    if field.is_repeated:
+        if field.message_type and field.message_type.GetOptions().map_entry:
+            return dict(value)
+        if not value:
+            return []
+        if tail:
+            items = [field_value(item, tail) for item in value]
+            return [None if item is MISSING else item for item in items]
+        return [scalar(item, field) for item in value]
+    if tail:
+        return field_value(value, tail)
+    return scalar(value, field)
+
+
+def scalar(value, field):
+    if field.type == FieldDescriptor.TYPE_ENUM:
+        entry = field.enum_type.values_by_number.get(value)
+        return entry.name if entry else value
+    if isinstance(value, bytes):
+        return value.hex()
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    return value
+
+
+def read_stream(channel, response_type):
+    call = channel.unary_stream(METHOD, response_deserializer=response_type.FromString)
+    return call(b"", timeout=30)
 
 
 class TelemetryReader:
-    def __init__(self, publish):
-        from threading import Event, Thread
-
+    def __init__(self, response_type, publish):
         self.stop_event = Event()
         self.channel = grpc.insecure_channel(ADDRESS)
-        Thread(target=self._run, args=(publish,), daemon=True).start()
+        Thread(target=self._run, args=(response_type, publish), daemon=True).start()
 
     def close(self):
         self.stop_event.set()
         self.channel.close()
 
-    def _run(self, publish):
-        from time import monotonic
-
+    def _run(self, response_type, publish):
         try:
             while not self.stop_event.is_set():
                 publish("Verbinde mit Star Citizen …", None)
-                last_vitals = None
-                last_received = 0.0
                 try:
-                    for reading in read_stream(self.channel):
-                        now = monotonic()
-                        if reading is not None:
-                            last_vitals, last_received = reading, now
-                        if now - last_received > 3:
-                            last_vitals = None
-                        status = "Stream verbunden" if last_vitals is not None else "Warte auf Charakterdaten …"
-                        publish(status, last_vitals)
+                    start = monotonic()
+                    for frame in read_stream(self.channel, response_type):
+                        publish("Stream verbunden", frame)
                     if not self.stop_event.is_set():
                         publish("Stream beendet · neuer Versuch …", None)
                 except grpc.RpcError as error:
                     if not self.stop_event.is_set():
-                        publish(f"Verbindung wird erneut versucht ({error.code().name})", None)
+                        if error.code() == grpc.StatusCode.DEADLINE_EXCEEDED and monotonic() - start >= 29:
+                            continue
+                        publish(f"Neuer Verbindungsversuch ({error.code().name})", None)
                 self.stop_event.wait(2)
         finally:
             self.channel.close()
