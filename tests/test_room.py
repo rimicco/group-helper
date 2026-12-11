@@ -56,12 +56,17 @@ class RoomTest(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows-Fenster")
     def test_two_windows_and_group_displays(self):
         from concurrent.futures import ThreadPoolExecutor
+        import ctypes
+        from ctypes import wintypes
         import tkinter as tk
+        from types import SimpleNamespace
         from unittest.mock import patch
 
         import grpc
 
         from group_helper import GroupHelper
+        from group_room import OVERLAY_OPACITY
+        from overlay_window import CLICK_THROUGH, EX_STYLE, get_window_long, window_handle
         from telemetry import SERVICE, load_response_type
 
         root = tk.Tk()
@@ -108,11 +113,48 @@ class RoomTest(unittest.TestCase):
             host.group.send.set(True)
             wait_for(lambda: host_row() and host_row().health == 80, root.update)
             self.assertFalse(host.activation_button.winfo_manager())
-            guest.group.open_display(True)
+            guest.group.toggle_compact()
             guest.group.open_display(False)
             root.update()
-            wait_for(lambda: guest.group.windows[True].attributes("-topmost"), root.update)
+            overlay = guest.group.windows[True]
+            wait_for(lambda: overlay.attributes("-topmost"), root.update)
+            self.assertTrue(overlay.overrideredirect())
             self.assertFalse(guest.group.windows[False].attributes("-topmost"))
+
+            get_layered = ctypes.WinDLL("user32", use_last_error=True).GetLayeredWindowAttributes
+            get_layered.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD),
+                                    ctypes.POINTER(wintypes.BYTE), ctypes.POINTER(wintypes.DWORD))
+            get_layered.restype = wintypes.BOOL
+            key, alpha, flags = wintypes.DWORD(), wintypes.BYTE(), wintypes.DWORD()
+            self.assertTrue(get_layered(window_handle(overlay), ctypes.byref(key),
+                                        ctypes.byref(alpha), ctypes.byref(flags)))
+            self.assertEqual(key.value, 0xFF00FF)
+            self.assertEqual(flags.value & 3, 3)  # Color key and alpha are both active.
+            self.assertAlmostEqual(alpha.value / 255, OVERLAY_OPACITY, delta=0.02)
+
+            def click_through():
+                return bool(get_window_long(window_handle(overlay), EX_STYLE) & CLICK_THROUGH)
+
+            wait_for(click_through, root.update)
+            guest.group.toggle_move()
+            self.assertFalse(click_through())
+            self.assertEqual(guest.group.move_button.cget("text"), "Position bestätigen")
+            x, y = overlay.winfo_rootx(), overlay.winfo_rooty()
+            overlay.start_drag(SimpleNamespace(x_root=x + 20, y_root=y + 15))
+            overlay.drag(SimpleNamespace(x_root=x + 74, y_root=y + 52))
+            overlay.end_drag(None)
+            wait_for(lambda: (overlay.winfo_rootx(), overlay.winfo_rooty()) == (x + 54, y + 37), root.update)
+            guest.group.toggle_move()
+            self.assertTrue(click_through())
+            guest.group.toggle_compact()
+            root.update()
+            self.assertEqual(overlay.state(), "withdrawn")
+            guest.group.toggle_compact()
+            root.update()
+            self.assertIs(guest.group.windows[True], overlay)
+            self.assertEqual((overlay.winfo_rootx(), overlay.winfo_rooty()), (x + 54, y + 37))
+            self.assertTrue(click_through())
+
             for display in guest.group.windows.values():
                 self.assertEqual(len(display.rows), 2)
                 _, _, health, oxygen = display.rows[host_row().id]
