@@ -2,8 +2,10 @@
 
 import base64
 import math
+import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 from threading import Event, Thread
 
@@ -17,7 +19,16 @@ ADDRESS = f"{HOST}:{PORT}"
 SERVICE = "sc.game.telemetry.v1.GameTelemetryService"
 METHOD = f"/{SERVICE}/TelemetryStream"
 STALE_AFTER = 3
+CHECK_SECONDS = 5
 MISSING = object()
+LIVE_TELEMETRY_FLAG = "GRPC_CLIENT_SERVER_ENABLED"
+VITAL_SIGN_PATHS = {
+    "Gesundheit": "actor.vitals.health",
+    "Sauerstoff": "actor.vitals.oxygen",
+}
+VITAL_FIELDS = frozenset(
+    f"{path}.{part}" for path in VITAL_SIGN_PATHS.values() for part in ("current", "max")
+)
 
 
 def load_response_type():
@@ -91,16 +102,98 @@ def read_stream(channel, response_type):
     return call(b"", timeout=30)
 
 
+def port_error():
+    try:
+        with socket.create_connection((HOST, PORT), timeout=0.5):
+            return None
+    except ConnectionRefusedError:
+        return "Kein Dienst am lokalen Telemetrie-Port"
+    except OSError:
+        return "Lokaler Telemetrie-Port nicht erreichbar"
+
+
+def live_setting_status():
+    if sys.platform != "win32":
+        return None
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            value, _ = winreg.QueryValueEx(key, LIVE_TELEMETRY_FLAG)
+    except FileNotFoundError:
+        return "fehlt"
+    except OSError:
+        return "nicht lesbar"
+    return "aktiviert" if str(value).casefold() == "true" else "steht auf einem anderen Wert als true"
+
+
+def enable_live_telemetry():
+    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    subprocess.run(
+        [str(system_root / "System32" / "setx.exe"), LIVE_TELEMETRY_FLAG, "true"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW, timeout=8, check=True,
+    )
+    if live_setting_status() != "aktiviert":
+        raise OSError("Die Windows-Benutzereinstellung konnte nicht bestätigt werden.")
+
+
+class TelemetryCheck:
+    def __init__(self, fields):
+        self.paths = {key: fields[key] for key in VITAL_FIELDS if key in fields}
+        self.frames = 0
+        self.values = {}
+        self.changed = set()
+        self.probe = None
+
+    def observe(self, frame):
+        self.frames += 1
+        for key, path in self.paths.items():
+            value = field_value(frame, path)
+            if type(value) in (int, float):
+                previous = self.values.get(key, value)
+                if previous != value:
+                    self.changed.add(key)
+                self.values[key] = value
+
+    def report(self, connection):
+        tcp, setting = "Prüfung ausstehend", None
+        if self.probe is not None:
+            error, setting = self.probe
+            tcp = error or "erreichbar"
+        if self.frames:
+            tcp = "erreichbar"
+        lines = [
+            f"TCP {ADDRESS} · {tcp}",
+            f"Telemetriestream · {self.frames} Frames in {CHECK_SECONDS} Sekunden",
+        ]
+        if not self.frames:
+            lines.append(connection)
+        for name, path in VITAL_SIGN_PATHS.items():
+            current_key = f"{path}.current"
+            maximum_key = f"{path}.max"
+            current = self.values.get(current_key)
+            maximum = self.values.get(maximum_key)
+            if current_key not in self.paths:
+                result = "Feld fehlt im geladenen Schema"
+            elif current is None:
+                result = "kein aktueller Wert empfangen"
+            else:
+                result = f"{current:.6g}"
+                if maximum is not None:
+                    result += f" / {maximum:.6g}"
+                if current_key in self.changed:
+                    result += " (Änderung beobachtet)"
+            lines.append(f"{name} · {result}")
+        if setting is not None:
+            lines.append(f"Windows-Benutzereinstellung für LIVE · {setting}")
+        return "\n".join(lines)
+
+
 def connection_status(error):
     code = error.code()
     if code == grpc.StatusCode.UNAVAILABLE:
-        try:
-            with socket.create_connection((HOST, PORT), timeout=0.5):
-                return "TCP-Port offen, gRPC-Stream nicht erreichbar"
-        except ConnectionRefusedError:
-            return "Kein Dienst am lokalen Telemetrie-Port"
-        except OSError:
-            return "Lokaler Telemetrie-Port nicht erreichbar"
+        return port_error() or "TCP-Port offen, gRPC-Stream nicht erreichbar"
     if code == grpc.StatusCode.UNIMPLEMENTED:
         return "Gegenstelle bietet den Star-Citizen-Telemetriestream nicht an"
     if code == grpc.StatusCode.DEADLINE_EXCEEDED:
