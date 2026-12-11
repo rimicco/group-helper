@@ -6,12 +6,13 @@ from time import monotonic
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from game_session import TEST_CHANNELS
 from group_room import GroupRoom
 from overlays import OverlayManager, display_value
 from room import gauge_percent
 from telemetry import (
     ADDRESS, CHECK_SECONDS, MISSING, STALE_AFTER, VITAL_FIELDS, TelemetryCheck, TelemetryReader,
-    catalog, enable_live_telemetry, field_value, live_setting_status, port_error,
+    catalog, enable_live_telemetry, field_value, port_error, probe_telemetry, telemetry_target,
 )
 
 GROUP_NAMES = {
@@ -253,7 +254,7 @@ class GroupHelper(ttk.Frame):
         self.sync_reader()
 
         def probe():
-            results = (port_error(), live_setting_status())
+            results = probe_telemetry()
             with self.lock:
                 check.probe = results
 
@@ -262,6 +263,7 @@ class GroupHelper(ttk.Frame):
 
     def finish_check(self):
         self.check_timer = None
+        target = self.reader.target
         with self.lock:
             check = self.check
             connection = self.connection
@@ -269,7 +271,7 @@ class GroupHelper(ttk.Frame):
         self.sync_reader()
         self.render()
         self.check_button.state(["!disabled"])
-        messagebox.showinfo("Telemetrietest", check.report(connection), parent=self.window)
+        messagebox.showinfo("Telemetrietest", check.report(connection, target), parent=self.window)
 
     def setup_live_telemetry(self):
         if self.live_setup_thread is not None and self.live_setup_thread.is_alive():
@@ -279,17 +281,18 @@ class GroupHelper(ttk.Frame):
 
         def setup():
             message = ""
-            if port_error() is not None:
-                with self.lock:
-                    needs_setup = self.query_enabled and self.connection != "Stream verbunden"
-                if needs_setup:
-                    try:
-                        enable_live_telemetry()
-                    except OSError:
-                        message = ("Windows konnte die LIVE-Einstellung nicht speichern. "
-                                   "Schalte die lokale Abfrage aus und wieder ein, um es erneut zu versuchen.")
-                    else:
-                        message = LIVE_START_NOTICE
+            target = telemetry_target()
+            port_missing = port_error(target.port) is not None
+            with self.lock:
+                needs_setup = port_missing and self.query_enabled and self.connection != "Stream verbunden"
+            if needs_setup and target.game.channel not in TEST_CHANNELS:
+                try:
+                    enable_live_telemetry()
+                except OSError:
+                    message = ("Windows konnte die LIVE-Einstellung nicht speichern. "
+                               "Schalte die lokale Abfrage aus und wieder ein, um es erneut zu versuchen.")
+                else:
+                    message = LIVE_START_NOTICE
             with self.lock:
                 self.live_setup_notice = message if self.connection != "Stream verbunden" else ""
 
@@ -303,7 +306,8 @@ class GroupHelper(ttk.Frame):
             enabled = self.enabled.copy()
             status = self.connection
             query_enabled = self.query_enabled
-        self.status.set(f"{status} · {ADDRESS} · {len(enabled)}/{len(self.fields)} Felder")
+        address = self.reader.target.address if self.reader is not None else ADDRESS
+        self.status.set(f"{status} · {address} · {len(enabled)}/{len(self.fields)} Felder")
         for key in self.fields:
             if key not in enabled:
                 output = "Aus"
@@ -342,6 +346,10 @@ class GroupHelper(ttk.Frame):
             if self.connection == "Stream verbunden":
                 self.live_setup_notice = ""
             notice = self.live_setup_notice if self.query_enabled else ""
+            if self.query_enabled and self.reader is not None and self.connection != "Stream verbunden":
+                channel = self.reader.target.game.channel
+                if channel in TEST_CHANNELS:
+                    notice = f"{channel} erkannt. Ob dieser Build Telemetrie liefert, siehst du im Telemetrietest."
             if self.check is not None:
                 notice = f"Telemetrietest läuft ({CHECK_SECONDS} Sekunden) …"
         if self.notice.get() != notice:

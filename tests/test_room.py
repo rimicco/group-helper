@@ -170,6 +170,7 @@ class RoomTest(unittest.TestCase):
         from uuid import uuid4
         import winreg
 
+        from game_session import GameSession
         from group_helper import GroupHelper, LIVE_START_NOTICE
         from telemetry import LIVE_TELEMETRY_FLAG, enable_live_telemetry, live_setting_status, load_response_type
 
@@ -182,7 +183,9 @@ class RoomTest(unittest.TestCase):
         response_type = load_response_type()
         with TemporaryDirectory() as config, patch("overlay_settings.config_directory", return_value=Path(config)), patch(
             "telemetry.WINDOWS_USER_ENVIRONMENT", environment_key
-        ), patch("telemetry._notify_windows_environment_changed") as notify, patch(
+        ), patch("telemetry.inspect_game_session", return_value=GameSession()), patch(
+            "telemetry._notify_windows_environment_changed"
+        ) as notify, patch(
             "group_helper.port_error", return_value="Kein Dienst am lokalen Telemetrie-Port"
         ), patch("group_helper.TelemetryReader") as reader:
             app = GroupHelper(root, response_type)
@@ -214,6 +217,7 @@ class RoomTest(unittest.TestCase):
 
         import grpc
 
+        from game_session import GameSession
         from group_helper import GroupHelper
         from overlay_window import CLICK_THROUGH, EX_STYLE, get_window_long, window_handle
         from telemetry import SERVICE, load_response_type
@@ -260,9 +264,10 @@ class RoomTest(unittest.TestCase):
             guest.group.code.set(host.group.code.get())
             guest.group.connect(False)
             wait_for(lambda: len(host.group.rows) == len(guest.group.rows) == 2, root.update)
-            with patch("telemetry.ADDRESS", f"127.0.0.1:{port}"), patch(
-                "telemetry.PORT", port
-            ), patch("group_helper.enable_live_telemetry") as setup_live:
+            game = GameSession(running=True, channel="LIVE", log_readable=True, port=port)
+            with patch("telemetry.inspect_game_session", return_value=game), patch(
+                "group_helper.enable_live_telemetry"
+            ) as setup_live:
                 host.query.set(True)
                 host.toggle_reader()
                 host.group.send.set(True)
@@ -270,6 +275,7 @@ class RoomTest(unittest.TestCase):
                 wait_for(lambda: not host.live_setup_thread.is_alive(), root.update)
                 setup_live.assert_not_called()
                 self.assertFalse(host.notice.get())
+                self.assertEqual(host.reader.target.port, port)
             guest.group.toggle_compact()
             guest.group.open_display()
             overlay = guest.overlays.windows[ROOM_OVERLAY]

@@ -6,7 +6,7 @@ on:
       tag:
         description: Tag for the private Windows test release
         type: string
-        default: v0.1.0-preview.3
+        default: v0.1.0-preview.4
   push:
     branches: [main]
     paths:
@@ -98,7 +98,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || 'v0.1.0-preview.3' }}
+          RELEASE_TAG: ${{ inputs.tag || 'v0.1.0-preview.4' }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]; then
             echo "Invalid preview tag" >&2
@@ -118,6 +118,8 @@ jobs:
           )
           cat > notes.md <<EOF
           Portable Windows-Testversion für Star Citizen. Lade unter **Assets** die Windows-ZIP herunter, entpacke den gesamten Ordner und starte **Telemetrie Helfer.exe**.
+
+          Der Telemetrietest zeigt den erkannten Spielkanal, den Dienststart aus der Game.log und mögliche Windows-Portprobleme an. Den vom Spiel protokollierten lokalen Telemetrie-Port verwendet der Helfer automatisch.
 
           **Eigene Spieldaten lokal lesen** richtet die LIVE-Telemetrie unter Windows ein, wenn der lokale Port nicht erreichbar ist. Falls Spiel oder RSI Launcher schon offen waren, beide vollständig schließen und neu starten. Der Helfer verbindet sich automatisch, sobald der Spielclient Daten liefert.
 

@@ -8,7 +8,7 @@ Portabler Gruppenhelfer für Star Citizen. Der Gruppenraum verteilt HP und Leben
 2. Unter **Assets** die **telemetrie-helfer-windows-x64.zip** herunterladen und vollständig entpacken. Die SHA-256-Prüfsumme steht in **SHA256SUMS.txt**.
 3. Im entpackten Ordner **Telemetrie Helfer.exe** starten und **Eigene Spieldaten lokal lesen** anhaken.
 
-Der Desktopclient nutzt den lokalen gRPC-Telemetriestream auf `127.0.0.1:2942`. Der Telemetriebaum enthält 179 Einzelpfade aus dem beigefügten Schema in acht aufklappbaren Gruppen. Aktiviere jedes Feld per Klick auf das Kästchen neben dem Feldnamen oder mit der Leertaste. Gesundheit und Sauerstoff sind mit ihren Rohwerten für Ist und Maximum vorausgewählt. Wiederholte Werte werden als Listen angezeigt. Doppelklick auf einen Wert öffnet die vollständige Anzeige.
+Der Desktopclient nutzt den lokalen gRPC-Telemetriestream standardmäßig auf `127.0.0.1:2942`. Der Telemetriebaum enthält 179 Einzelpfade aus dem beigefügten Schema in acht aufklappbaren Gruppen. Aktiviere jedes Feld per Klick auf das Kästchen neben dem Feldnamen oder mit der Leertaste. Gesundheit und Sauerstoff sind mit ihren Rohwerten für Ist und Maximum vorausgewählt. Wiederholte Werte werden als Listen angezeigt. Doppelklick auf einen Wert öffnet die vollständige Anzeige.
 
 Die Haken steuern die lokale Auswertung. Der Spielclient liefert weiter einen gemeinsamen Stream. Aktivierte Felder zeigen ohne frische Werte **Keine aktuellen Daten**. Bei vorhandener übergeordneter Nachricht behandelt die App implizite Protobuf-Standardwerte wie 0 und false nach dem Schema. Die Anzahl und Auswahl der tatsächlich gelieferten Felder hängt vom Spielbuild und der Spielsituation ab.
 
@@ -42,11 +42,11 @@ Für die Darstellung über Star Citizen den Fenstermodus oder randloses Vollbild
 
 ### Telemetrie testen
 
-Bei laufendem Star Citizen im Helfer auf **Telemetrie testen** klicken. Nach fünf Sekunden zeigt der Bericht, ob der TCP-Port erreichbar war, wie viele gRPC-Frames angekommen sind und welche Werte Gesundheit und Sauerstoff geliefert haben. Hat sich ein Wert während der Messung geändert, steht das im Bericht. Gleichbleibende Werte sind gültige Messwerte.
+Bei laufendem Star Citizen im Helfer auf **Telemetrie testen** klicken. Nach fünf Sekunden zeigt der Bericht, ob der TCP-Port erreichbar war, wie viele gRPC-Frames angekommen sind und welche Werte Gesundheit und Sauerstoff geliefert haben. Hat sich ein Wert während der Messung geändert, steht das im Bericht. Gleichbleibende Werte sind gültige Messwerte. Unter Windows nennt der Bericht zusätzlich den erkannten Kanal des laufenden Spielclients, den Start des Dienstes laut `Game.log` und mögliche lokale Portprobleme.
 
 Der Test verwendet eine bereits laufende Abfrage oder öffnet einen lokalen Stream für die Dauer der Messung. Er prüft Gesundheit und Sauerstoff unabhängig von der Auswahl im Telemetriebaum. Der Zustand der normalen Telemetrieabfrage bleibt erhalten.
 
-Unter Windows erledigt **Eigene Spieldaten lokal lesen** die LIVE-Einrichtung. Falls der lokale Port momentan nicht erreichbar ist, speichert der Helfer `GRPC_CLIENT_SERVER_ENABLED=true` für dein Windows-Konto. Waren Spiel oder RSI Launcher schon geöffnet, schließe beide vollständig, auch den Launcher im Infobereich neben der Uhr, und starte sie neu. Der Helfer versucht die Verbindung automatisch erneut. Der Starthinweis verschwindet, sobald der Stream Daten liefert. Die Verfügbarkeit des lokalen Dienstes auf **5.0 PTU** hängt vom Spielbuild ab. In der `Game.log` zeigt ein Eintrag mit `Local services server is running` den tatsächlich verwendeten Endpunkt. [Community-Dokumentation zur Spieltelemetrie](https://github.com/Sokren/sc-telemetry-deck#1-enable-telemetry-in-star-citizen).
+Unter Windows erledigt **Eigene Spieldaten lokal lesen** die LIVE-Einrichtung. Falls der lokale Port momentan nicht erreichbar ist, speichert der Helfer `GRPC_CLIENT_SERVER_ENABLED=true` für dein Windows-Konto. Waren Spiel oder RSI Launcher schon geöffnet, schließe beide vollständig, auch den Launcher im Infobereich neben der Uhr, und starte sie neu. Der Helfer versucht die Verbindung automatisch erneut. Der Starthinweis verschwindet, sobald der Stream Daten liefert. Die Verfügbarkeit des lokalen Dienstes auf **5.0 PTU** hängt vom Spielbuild ab. Wenn der Spielstart einen anderen lokalen Port in `Game.log` meldet, übernimmt der Helfer ihn automatisch. Die Portvorgaben des Windows-Benutzerprofils dienen als Ausweichwert. [Community-Dokumentation zur Spieltelemetrie](https://github.com/Sokren/sc-telemetry-deck#1-enable-telemetry-in-star-citizen).
 
 Der Helfer verwendet für den lokalen Endpunkt eine direkte Verbindung ohne HTTP-Proxy.
 
@@ -93,3 +93,4 @@ py -3.12 group_helper.py
 - **11.12.2026** · Portables Windows-Ordnerpaket als privater GitHub-Release veröffentlicht. Der Release-Workflow testet den Build, prüft das ZIP mit ClamAV und legt die SHA-256-Prüfsumme bei.
 - **11.12.2026** · Alternative DNS-Abfrage für Cloudflare-Tunnelnamen beim Öffnen und Beitreten ergänzt. Der Helfer prüft das HTTPS-Zertifikat gegen den ursprünglichen Tunnelnamen.
 - **11.12.2026** · Automatische LIVE-Einrichtung beim Einschalten der lokalen Abfrage unter Windows ergänzt. Der Helfer speichert die Einstellung im Benutzerprofil und zeigt bei fehlendem Stream den Starthinweis an.
+- **11.12.2026** · Telemetrietest um Spielkanal, Dienststart und lokale Portprüfung ergänzt. Der Helfer übernimmt den in `Game.log` gemeldeten Loopback-Port.

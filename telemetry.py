@@ -1,15 +1,19 @@
 """Read and inspect the Star Citizen telemetry stream using its descriptor set."""
 
 import base64
+from dataclasses import dataclass
 import math
+import os
 from pathlib import Path
 import socket
 import sys
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 
 import grpc
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
 from google.protobuf.descriptor import FieldDescriptor
+
+from game_session import GameSession, inspect_game_session
 
 HOST = "127.0.0.1"
 PORT = 2942
@@ -101,9 +105,9 @@ def read_stream(channel, response_type):
     return call(b"", timeout=30)
 
 
-def port_error():
+def port_error(port=None):
     try:
-        with socket.create_connection((HOST, PORT), timeout=0.5):
+        with socket.create_connection((HOST, PORT if port is None else port), timeout=0.5):
             return None
     except ConnectionRefusedError:
         return "Kein Dienst am lokalen Telemetrie-Port"
@@ -111,19 +115,95 @@ def port_error():
         return "Lokaler Telemetrie-Port nicht erreichbar"
 
 
+def windows_user_setting(name):
+    import winreg
+
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_USER_ENVIRONMENT) as key:
+        return winreg.QueryValueEx(key, name)[0]
+
+
 def live_setting_status():
     if sys.platform != "win32":
         return None
-    import winreg
-
     try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_USER_ENVIRONMENT) as key:
-            value, _ = winreg.QueryValueEx(key, LIVE_TELEMETRY_FLAG)
+        value = windows_user_setting(LIVE_TELEMETRY_FLAG)
     except FileNotFoundError:
         return "fehlt"
     except OSError:
         return "nicht lesbar"
     return "aktiviert" if str(value).casefold() == "true" else "steht auf einem anderen Wert als true"
+
+
+def setting_value(name):
+    if sys.platform == "win32":
+        try:
+            return str(windows_user_setting(name))
+        except OSError:
+            pass
+    return os.environ.get(name, "")
+
+
+def valid_port(value):
+    value = value.strip()
+    if value.isascii() and value.isdecimal() and len(value) <= 5:
+        port = int(value)
+        if 1 <= port <= 65535:
+            return port
+    return None
+
+
+def configured_port():
+    port = valid_port(setting_value("GRPC_CLIENT_SERVER_PORT"))
+    if port is not None:
+        return port
+    host, _, value = setting_value("GRPC_CLIENT_SERVER_ADDRESS").lower().partition(":")
+    if host.strip() in (HOST, "localhost"):
+        return valid_port(value)
+    return None
+
+
+@dataclass(frozen=True)
+class TelemetryTarget:
+    port: int
+    game: GameSession = GameSession()
+
+    @property
+    def address(self):
+        return f"{HOST}:{self.port}"
+
+
+def telemetry_target():
+    game = inspect_game_session()
+    return TelemetryTarget(game.port or configured_port() or PORT, game)
+
+
+def windows_bind_problem(port):
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            listener.bind((HOST, port))
+    except OSError as error:
+        code = getattr(error, "winerror", None) or error.errno
+        if code == 10013 or isinstance(error, PermissionError):
+            return "Windows verweigert das Öffnen dieses Ports (z. B. durch eine Portreservierung)."
+        if code == 10048:
+            return "Der lokale Port ist bereits belegt."
+    return None
+
+
+@dataclass(frozen=True)
+class TelemetryProbe:
+    target: TelemetryTarget
+    port_problem: str | None
+    live_setting: str | None
+    bind_problem: str | None = None
+
+
+def probe_telemetry():
+    target = telemetry_target()
+    error = port_error(target.port)
+    binding = windows_bind_problem(target.port) if error and sys.platform == "win32" else None
+    return TelemetryProbe(target, error, live_setting_status(), binding)
 
 
 def enable_live_telemetry():
@@ -172,19 +252,31 @@ class TelemetryCheck:
                     self.changed.add(key)
                 self.values[key] = value
 
-    def report(self, connection):
-        tcp, setting = "Prüfung ausstehend", None
-        if self.probe is not None:
-            error, setting = self.probe
-            tcp = error or "erreichbar"
-        if self.frames:
-            tcp = "erreichbar"
+    def report(self, connection, target):
+        probe = self.probe
+        tcp = "erreichbar" if self.frames else "Prüfung ausstehend"
+        if probe is not None and not self.frames:
+            target = probe.target
+            tcp = probe.port_problem or "erreichbar"
         lines = [
-            f"TCP {ADDRESS} · {tcp}",
+            f"TCP {target.address} · {tcp}",
             f"Telemetriestream · {self.frames} Frames in {CHECK_SECONDS} Sekunden",
         ]
-        if not self.frames:
+        if not self.frames and connection != tcp:
             lines.append(connection)
+        game = target.game
+        if game.running is False:
+            lines.append("Spielclient · nicht gestartet")
+        if game.running is True:
+            lines.append(f"Spielclient · {game.channel or 'Kanal unbekannt'}")
+            if game.port is not None:
+                lines.append(f"Game.log · Dienststart auf Port {game.port} protokolliert")
+            elif game.log_readable:
+                lines.append("Game.log · kein Start des Telemetriedienstes protokolliert")
+            else:
+                lines.append("Game.log · für den Helfer nicht verfügbar")
+        if probe is not None and probe.bind_problem and not self.frames:
+            lines.append(probe.bind_problem)
         for name, path in VITAL_SIGN_PATHS.items():
             current_key = f"{path}.current"
             maximum_key = f"{path}.max"
@@ -201,15 +293,15 @@ class TelemetryCheck:
                 if current_key in self.changed:
                     result += " (Änderung beobachtet)"
             lines.append(f"{name} · {result}")
-        if setting is not None:
-            lines.append(f"Windows-Benutzereinstellung für LIVE · {setting}")
+        if probe is not None and probe.live_setting is not None:
+            lines.append(f"Windows-Benutzereinstellung für LIVE · {probe.live_setting}")
         return "\n".join(lines)
 
 
-def connection_status(error):
+def connection_status(error, port):
     code = error.code()
     if code == grpc.StatusCode.UNAVAILABLE:
-        return port_error() or "TCP-Port offen, gRPC-Stream nicht erreichbar"
+        return port_error(port) or "TCP-Port offen, gRPC-Stream nicht erreichbar"
     if code == grpc.StatusCode.UNIMPLEMENTED:
         return "Gegenstelle bietet den Star-Citizen-Telemetriestream nicht an"
     if code == grpc.StatusCode.DEADLINE_EXCEEDED:
@@ -220,20 +312,35 @@ def connection_status(error):
 class TelemetryReader:
     def __init__(self, response_type, publish):
         self.stop_event = Event()
-        # This endpoint is loopback-only and should bypass configured HTTP proxies.
-        self.channel = grpc.insecure_channel(ADDRESS, options=(("grpc.enable_http_proxy", 0),))
+        self.lock = Lock()
+        self.channel = None
+        self.target = TelemetryTarget(PORT)
         Thread(target=self._run, args=(response_type, publish), daemon=True).start()
 
     def close(self):
         self.stop_event.set()
-        self.channel.close()
+        with self.lock:
+            channel, self.channel = self.channel, None
+        if channel is not None:
+            channel.close()
 
     def _run(self, response_type, publish):
         try:
             while not self.stop_event.is_set():
+                target = telemetry_target()
+                with self.lock:
+                    if self.stop_event.is_set():
+                        break
+                    if self.channel is None or self.target.port != target.port:
+                        if self.channel is not None:
+                            self.channel.close()
+                        # Telemetry stays on loopback and bypasses configured HTTP proxies.
+                        self.channel = grpc.insecure_channel(target.address, options=(("grpc.enable_http_proxy", 0),))
+                    self.target = target
+                    channel = self.channel
                 received_frame = False
                 try:
-                    for frame in read_stream(self.channel, response_type):
+                    for frame in read_stream(channel, response_type):
                         received_frame = True
                         publish("Stream verbunden", frame)
                     if not self.stop_event.is_set():
@@ -243,7 +350,7 @@ class TelemetryReader:
                         break
                     if received_frame and error.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
                         continue
-                    publish(connection_status(error), None)
+                    publish(connection_status(error, target.port), None)
                 self.stop_event.wait(2)
         finally:
-            self.channel.close()
+            self.close()
