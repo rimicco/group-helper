@@ -70,3 +70,7 @@ Die bisherigen Sende-/Empfangshaken im Gruppenraum sind durch zwei unabhängige 
 Aktives Teilen wird erst angezeigt, wenn der Raum das Senden bestätigt und tatsächlich ausgewählte Messwerte vorhanden sind. Nullwerte und ausgeschaltete Systeme zählen als Daten. Der Empfang hängt nicht davon ab, ob eigene Daten geteilt werden. Bei schmalen Fenstern wechseln die beiden Bereiche untereinander.
 
 Prüfumfang: unabhängige Buttonbedienung, eingeschalteter Empfang bei pausiertem Senden, Zustandswechsel und adaptive Anordnung im Desktoptest; vorhandene/fehlende Werte, ausstehende Raumbestätigung und Filterung eigener bzw. nicht sendender Teilnehmer in den Statustests. Die bisherigen Sicherheits-, OCR-, Raum- und Fensterprüfungen bleiben erhalten.
+
+### Ergänzung 0.2.0-preview.3
+
+Die Start-/Pause-Buttons verwenden reine Textbeschriftungen. Dadurch entfällt eine bei der visuellen Linux-Prüfung beobachtete fehlerhafte Darstellung der vorangestellten Play-Symbole. Verhalten, Freigaben und Statusanzeigen entsprechen Vorschau 2. Die Testsuite umfasst jetzt 27 Prüfungen. Lokal mit X-Display: 22 bestanden, fünf Windows-Prüfungen plattformbedingt übersprungen.

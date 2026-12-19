@@ -6,7 +6,7 @@ import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-APP_VERSION = "0.2.0-preview.2"
+APP_VERSION = "0.2.0-preview.3"
 REPOSITORY = "rimicco/group-helper"
 RELEASES_URL = f"https://github.com/{REPOSITORY}/releases"
 

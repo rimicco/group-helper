@@ -2,7 +2,7 @@
 
 Star-Citizen-Gruppenhelfer mit thematischen Spiel-Overlays, einem Gefechtslagebild und einem separaten Technikmonitor. Jeder Teilnehmer entscheidet selbst, welche seiner Daten er mit dem Raum teilt. Zuschauer benötigen keinen laufenden Spielclient.
 
-Aktuelle Entwicklungsversion: **0.2.0-preview.2**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
+Aktuelle Entwicklungsversion: **0.2.0-preview.3**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
 
 ## Windows starten
 
@@ -140,3 +140,5 @@ Umsetzung, Prüfumfang und Grenzen: [docs/IMPLEMENTATION-0.2.md](docs/IMPLEMENTA
 - **19.12.2026** · Entwicklung 0.2: geführte Passphrase-Einrichtung, lokale Screenshot-OCR, sicherer Sitzungsspeicher, thematischer Feldkatalog und granulare Raumfreigabe. Datenabhängige Overlays, eigener HUD-Abgleich, Gefechtslagebild, separater Technikmonitor, Revisionscache für Aufträge und einmalige Versionsprüfung ergänzt. Sichtbarkeit und Projektlizenz bleiben unverändert.
 
 - **19.12.2026** · Vorschau 0.2.0-preview.2: Sende- und Empfangshaken durch unabhängige Start-/Pause-Buttons mit eigenen Statusanzeigen ersetzt. Veraltete Einschränkung auf HP/Status aus der Bedienoberfläche entfernt.
+
+- **19.12.2026** · Vorschau 0.2.0-preview.3: Start-/Pause-Beschriftungen ohne schriftabhängige Symbole, damit die Bedienung auf Windows und Linux zuverlässig lesbar ist.
