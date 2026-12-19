@@ -44,6 +44,12 @@ Lokal mit X-Display: 25 Tests, 20 erfolgreich, fünf Windows-spezifische Tests p
 
 Zusätzlich: echte lokale Tesseract-Erkennung eines Testbildes, Python-Kompilierung, `git diff --check`, visuelle Kontrolle des Gefechtslagebilds. Der private Windows-Release führt dieselben Tests unter Windows aus und verpackt die OCR-Datei, Schlüsselbund-Backends und Fremdlizenzen. Der vorhandene Prüfsummen- und ClamAV-Schritt bleibt erhalten. Der externe Tunnel-Smoke-Test ist weiterhin sichtbar und darf bei einer nicht verfügbaren externen Verbindung fehlschlagen, ohne lokale Tests als fehlgeschlagen auszugeben.
 
+## Windows-Nachweis auf GitHub
+
+- [Windows portable](https://github.com/rimicco/group-helper/actions/runs/50515716451): erfolgreich. Alle 25 Tests bestanden, einschließlich nativer Windows-OCR, Windows-Schlüsselbund und echter Fenster. Der normale externe HTTPS-Raumtest mit Beitritt, HP/Status und Sende-/Empfangsfreigabe ist ebenfalls erfolgreich.
+- [Private Windows-Vorschau](https://github.com/rimicco/group-helper/actions/runs/50515716475): Paketierung erfolgreich. Der zusätzliche externe Smoke-Test mit künstlichem DNS-Ausfall scheiterte beim Gastbeitritt mit einem Verbindungsfehler. Dieser vorhandene `continue-on-error`-Test wurde nicht verdeckt oder abgeschaltet. Der reguläre Verbindungsweg war im parallelen Windows-Lauf erfolgreich; der DNS-Ausweichweg ist damit nicht durchgängig extern bestätigt.
+- Zusätzliche reale lokale HTTP-Raumprüfung: Geschwindigkeit und Treibstoff mit Nullwerten übertragen, nicht freigegebenen Kontostand ausgelassen, einzelnes Feld widerrufen und Senden vollständig abgeschaltet; die Empfängerzustände wurden entsprechend entfernt.
+
 ## Quellen
 
 - [Offizielle Telemetrie-Dokumentation](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/)

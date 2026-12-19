@@ -65,7 +65,7 @@ Die Freigabe und jede Anzeigeauswahl sind unabhängig voneinander. `room.health`
 
 | Anzeigename | Schema-Pfad |
 | --- | --- |
-| Name | `vehicle.state.name` |
+| Schiff / Fahrzeug | `vehicle.state.name` |
 | Interne Fahrzeugklasse | `vehicle.state.class_name` |
 | Hersteller | `vehicle.state.manufacturer` |
 | Typ | `vehicle.state.type` |
