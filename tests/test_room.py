@@ -215,7 +215,7 @@ class RoomTest(unittest.TestCase):
 
         try:
             host.group.name.set("Gastgeber")
-            host.group.connect(True)
+            host.group.connect(True, internet=False)
             wait_for(lambda: host.group.connected, root.update)
             guest.group.name.set("Zweitfenster")
             guest.group.code.set(host.group.code.get())

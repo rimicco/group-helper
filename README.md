@@ -2,7 +2,7 @@
 
 Star-Citizen-Gruppenhelfer mit thematischen Spiel-Overlays, einem Gefechtslagebild und einem separaten Technikmonitor. Jeder Teilnehmer entscheidet selbst, welche seiner Daten er mit dem Raum teilt. Zuschauer benötigen keinen laufenden Spielclient.
 
-Aktuelle Entwicklungsversion: **0.2.0-preview.3**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
+Aktuelle Entwicklungsversion: **0.2.0-preview.4**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
 
 ## Windows starten
 
@@ -58,9 +58,9 @@ Force Feedback ist im Schema definiert, wird laut offizieller Dokumentation derz
 
 ## Gruppenraum und Datenfreigabe
 
-1. Gastgeber: **Internet-Raum öffnen**. Nach erfolgreicher HTTPS-Prüfung den Code mit Präfix **NET.** kopieren. Für zwei Instanzen auf demselben PC ist **Lokal öffnen** vorgesehen.
+1. Gastgeber: **Raum erstellen**. Nach erfolgreicher HTTPS-Prüfung den Code mit Präfix **NET.** kopieren. Eine separate Schaltfläche für lokale Räume gibt es nicht mehr.
 2. Mitspieler: Anzeigename und Raumcode eintragen und **Beitreten** wählen.
-3. Im Tab **Datenfreigabe** eigene Themen oder Felder freigeben. Neue Telemetriefelder sind zunächst nicht freigegeben; HP und Lebensstatus sind die bisherigen Voreinstellungen.
+3. Im Tab **Datenfreigabe** eigene Themen oder Felder mit den großen grünen Auswahlkästchen freigeben. Ein grüner Querstrich kennzeichnet eine teilweise gewählte Themengruppe. Neue Telemetriefelder sind zunächst nicht freigegeben; HP und Lebensstatus sind die bisherigen Voreinstellungen.
 4. Mit **Daten teilen** die ausgewählte Freigabe starten; mit **Teilen pausieren** vollständig pausieren, ohne die Feldauswahl zu verändern.
 5. Den Empfang unabhängig davon mit **Gruppendaten empfangen** beziehungsweise **Empfang pausieren** steuern. Lokaler Abruf, Senden und Empfangen bleiben getrennte Funktionen.
 
@@ -68,12 +68,13 @@ Beide Bereiche haben eine eigene Statusanzeige. Beim Teilen werden fehlende Raum
 
 Der Sender filtert Werte vor der Übertragung, der Raumdienst prüft die Freigabe erneut. Bei einer Abwahl ersetzt der nächste Synchronisationszyklus den alten Datensatz; zurückgezogene Angaben bleiben nicht im Raumzustand. Die Aktualisierung erfolgt lokal etwa alle 0,4 s, bei entfernten Gästen etwa alle 0,65 s. Nicht freigegebene Felder werden nicht ausgeliefert. Der frei gewählte Raum-Anzeigename und die Teilnehmerliste bleiben für Raumteilnehmer sichtbar. Der separate Ingame-Spielerhandle ist ein freigebbares Telemetriefeld.
 
-Die Raumverbindung verwendet einen temporären **Cloudflare Quick Tunnel** und HTTPS. Raumcodes nur mit eingeladenen Teilnehmern teilen. Beim Beenden des Gastgeberfensters endet der Raum. Der bisherige DNS-Ausweichweg und die Einladungsprüfung bleiben erhalten.
+Der Einstiegshinweis lautet **Raum erstellen oder einem Raum beitreten.** Die Oberfläche erklärt: Beim Erstellen wird ein verschlüsselter **Cloudflare Quick Tunnel** aufgebaut; beim Beitreten wird die Verbindung über den bestehenden Tunnel hergestellt. HTTPS schützt den Transport zum Cloudflare-Endpunkt; dies ist keine Ende-zu-Ende-Verschlüsselung zwischen den Teilnehmern. Raumcodes nur mit eingeladenen Teilnehmern teilen. Beim Beenden des Gastgeberfensters endet der Raum. Der bisherige DNS-Ausweichweg und die Einladungsprüfung bleiben erhalten.
 
 ## Spiel-Overlays
 
 Im Tab **Overlays** eine thematische Vorlage oder ein benutzerdefiniertes Profil hinzufügen. Pro Feld oder Thema sind **Kompakt**, **Aufgeklappt** und **Aus** verfügbar. Beschriftung, Rahmen, Deckkraft und Position sind weiterhin konfigurierbar und werden pro Benutzer gespeichert.
 
+- Zum Löschen ein Overlay in der linken Liste markieren und **Overlay entfernen** oder die Entf-Taste verwenden. Auch das Standard-Gruppenoverlay lässt sich entfernen. Das Fenster wird geschlossen und das Profil dauerhaft gelöscht; es erscheint nach einem Neustart nicht von selbst wieder. Über **+ Overlay** oder **Gruppenoverlay einblenden** lässt es sich ausdrücklich neu anlegen.
 - Eigene Werte und freigegebene Daten anderer Spieler werden pro Teilnehmer thematisch zugeordnet.
 - Fehlende Felder und leere Themen werden ohne Platzhalter ausgelassen. Ein vollständig leeres Overlay wird vorübergehend unsichtbar und kehrt zurück, sobald Daten vorliegen.
 - **0**, **0 %** und **false/Nein** bleiben gültige Werte. Fehlende HP erzeugen keinen leeren Gesundheitsbalken.
@@ -86,6 +87,9 @@ Im Tab **Overlays** eine thematische Vorlage oder ein benutzerdefiniertes Profil
 - **Ansicht für zweiten Monitor** öffnet das **Gefechtslagebild**: dunkle, responsive Sci-Fi-Spielerkarten mit Vital-, Schiffs-, Flug-, Quantum- und Missionsinformationen.
 - **Technikfenster** öffnet ein unabhängiges Fenster für Sitzung, PC-/GPU-Leistung, VRAM, Netzwerk, Serverleistung und Shard.
 - In jedem Fenster steuert **Themen und Felder wählen** die persönliche Anzeige, unabhängig von der Freigabe durch den Sender. Änderungen dieser Auswahl werden gespeichert.
+- Der zusätzliche Reiter **Kontrollansicht · alle Felder** listet pro Spieler Thema, Feldname, aktuellen Wert und Datenstatus. Suche nach Spieler/Thema/Feld und **Nur vorhandene Werte** erleichtern die Kontrolle; ein Doppelklick zeigt den vollständigen Wert und Schema-Pfad.
+- Im Gefechtslagebild umfasst die Kontrollansicht alle **179 Schema-Pfade plus abgeleitete HP und Lebensstatus**; auch technische und derzeit nicht gelieferte Force-Feedback-Felder sind dort zur Diagnose erkennbar. Solange dieser Reiter aktiv ist, werden alle eigenen Felder des gestarteten Telemetriestreams lokal ausgewertet. Das startet weder den Abruf noch eine Datenfreigabe. Die normale Kartenansicht und das separate Technikfenster behalten ihre thematische Trennung.
+- Bei anderen Spielern erscheinen ausschließlich empfangene Freigaben. **Nicht empfangen** kann fehlend oder nicht freigegeben bedeuten. **0** und **Nein** zählen als vorhandene Werte. Im Technikfenster beschränkt sich dessen Kontrollansicht auf technische Felder.
 - Beide Fenster lassen sich unabhängig verschieben und schließen. Das Technikfenster ist auch ohne Gruppenraum für eigene Daten nutzbar.
 
 ## Aktualität und Versionsprüfung
@@ -142,3 +146,5 @@ Umsetzung, Prüfumfang und Grenzen: [docs/IMPLEMENTATION-0.2.md](docs/IMPLEMENTA
 - **19.12.2026** · Vorschau 0.2.0-preview.2: Sende- und Empfangshaken durch unabhängige Start-/Pause-Buttons mit eigenen Statusanzeigen ersetzt. Veraltete Einschränkung auf HP/Status aus der Bedienoberfläche entfernt.
 
 - **19.12.2026** · Vorschau 0.2.0-preview.3: Start-/Pause-Beschriftungen ohne schriftabhängige Symbole, damit die Bedienung auf Windows und Linux zuverlässig lesbar ist.
+
+- **19.12.2026** · Vorschau 0.2.0-preview.4: **Raum erstellen**, vereinfachter Einstieg und sichtbarer Hinweis auf den verschlüsselten Cloudflare-Tunnel. Overlays einschließlich Standardprofil dauerhaft entfernbar. Große grüne Auswahlkästchen für die Datenfreigabe und durchsuchbare Kontrollansicht aller Telemetriefelder im zweiten Monitor ergänzt.

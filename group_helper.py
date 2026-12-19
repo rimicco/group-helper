@@ -16,6 +16,7 @@ from credentials import CredentialStore, CredentialError
 from setup_dialog import SetupDialog
 from preferences import Preferences
 from field_picker import FieldPicker
+from checkbox_widgets import checkbox_image
 from telemetry_fields import THEMES, field_label, formatted, theme_for
 from version_check import APP_VERSION, check_releases
 from telemetry import (
@@ -46,19 +47,6 @@ def reported_life(events):
     return next((LIFE_EVENTS[event] for event in reversed(events) if event in LIFE_EVENTS), None)
 
 
-def checkbox_image(master, checked, scale):
-    image = tk.PhotoImage(master=master, width=round(27 * scale), height=round(22 * scale))
-
-    def rectangle(color, *bounds):
-        image.put(color, to=tuple(round(point * scale) for point in bounds))
-
-    rectangle("#285c52" if checked else "#53677b", 1, 1, 21, 21)
-    rectangle("#166a54" if checked else "#ffffff", 3, 3, 19, 19)
-    if checked:
-        for x, y in ((6, 10), (7, 11), (8, 12), (9, 13), (10, 12),
-                     (11, 11), (12, 10), (13, 9), (14, 8), (15, 7)):
-            rectangle("#ffffff", x, y, x + 2, y + 2)
-    return image
 
 
 class GroupHelper(ttk.Frame):
@@ -377,9 +365,9 @@ class GroupHelper(ttk.Frame):
         overlay_fields = self.overlays.active_game_fields()
         if self.group.send.get(): overlay_fields |= self.shared_fields
         for monitor in (self.group.monitor, self.group.technical_monitor):
-            if monitor is not None and monitor.winfo_exists(): overlay_fields |= monitor.selected
+            if monitor is not None and monitor.winfo_exists(): overlay_fields |= monitor.requested_fields()
         with self.lock:
-            self.room_needs_vitals = self.group.session is not None
+            self.room_needs_vitals = self.group.session is not None or "room.health" in overlay_fields
             self.overlay_fields = overlay_fields
             local_query = self.query_enabled
             fresh = {key: value for key, (seen, value) in self.snapshot.items()

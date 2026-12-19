@@ -8,6 +8,7 @@ from field_picker import FieldPicker
 from group_room import CARD, MUTED, SURFACE, TEXT, HEALTH_COLOR, VitalBar
 from preferences import Preferences
 from telemetry_fields import THEMES, field_label, formatted, present, theme_for
+from telemetry_control import TelemetryControlView
 
 CYAN = "#49dce8"
 DEFAULT_FIELDS = {
@@ -37,6 +38,7 @@ class TacticalDisplay(tk.Toplevel):
         from room import allowed_fields
         self.available = {key for key in allowed_fields() if (theme_for(key) == "technical") == technical and theme_for(key) != "haptics"}
         if not technical: self.available |= {"room.health", "room.status"}
+        self.control_fields = self.available.copy() if technical else set(allowed_fields()) | {"room.health", "room.status"}
         defaults = self.available if technical else DEFAULT_FIELDS
         self.selected = set(self.preferences.get("technical_fields" if technical else "monitor_fields", sorted(defaults))) & self.available
         top = tk.Frame(self, bg="#09131f", padx=18, pady=14)
@@ -46,12 +48,21 @@ class TacticalDisplay(tk.Toplevel):
         self.caption = tk.StringVar(master=self)
         tk.Label(top, textvariable=self.caption, bg="#09131f", fg=MUTED, font=("Consolas", 10)).pack(anchor="w", pady=(5, 0))
         tk.Frame(self, bg=CYAN, height=2).pack(fill="x")
-        toolbar = tk.Frame(self, bg=SURFACE, padx=14, pady=10)
+        self.view_tabs = ttk.Notebook(self)
+        self.view_tabs.pack(fill="both", expand=True)
+        self.cards_page = tk.Frame(self.view_tabs, bg=SURFACE)
+        self.control_page = tk.Frame(self.view_tabs, bg=SURFACE)
+        self.view_tabs.add(self.cards_page, text="Technikübersicht" if technical else "Lagebild")
+        self.view_tabs.add(self.control_page, text="Kontrollansicht · alle Felder")
+        self.control_view = TelemetryControlView(self.control_page, self.control_fields)
+        self.control_view.pack(fill="both", expand=True)
+        self.view_tabs.bind("<<NotebookTabChanged>>", self.view_changed)
+        toolbar = tk.Frame(self.cards_page, bg=SURFACE, padx=14, pady=10)
         toolbar.pack(fill="x")
         ttk.Button(toolbar, text="Themen und Felder wählen", command=self.configure_fields).pack(side="left")
         tk.Label(toolbar, text="GETEILTE LIVE-DATEN  /  LEERE FELDER AUSGEBLENDET", bg=SURFACE,
                  fg=MUTED, font=("Consolas", 9)).pack(side="right")
-        panel = tk.Frame(self, bg=SURFACE)
+        panel = tk.Frame(self.cards_page, bg=SURFACE)
         panel.pack(fill="both", expand=True, padx=14, pady=(0, 14))
         self.canvas = tk.Canvas(panel, bg=SURFACE, highlightthickness=0)
         self.canvas.pack(side="left", fill="both", expand=True)
@@ -63,9 +74,23 @@ class TacticalDisplay(tk.Toplevel):
         self.columns = 1
         self.canvas.bind("<Configure>", self.resize)
         self.body.bind("<Configure>", lambda _event: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.bind("<MouseWheel>", lambda e: self.canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"))
-        self.bind("<Button-4>", lambda e: self.canvas.yview_scroll(-1, "units"))
-        self.bind("<Button-5>", lambda e: self.canvas.yview_scroll(1, "units"))
+        self.bind("<MouseWheel>", lambda e: self.scroll_cards(-1 if e.delta > 0 else 1))
+        self.bind("<Button-4>", lambda e: self.scroll_cards(-1))
+        self.bind("<Button-5>", lambda e: self.scroll_cards(1))
+
+    def scroll_cards(self, units):
+        if not self.control_active():
+            self.canvas.yview_scroll(units, "units")
+
+    def control_active(self):
+        return self.view_tabs.select() == str(self.control_page)
+
+    def requested_fields(self):
+        return self.control_fields if self.control_active() else self.selected
+
+    def view_changed(self, _event=None):
+        if self.control_active():
+            self.control_view.render(self.last_rows, force=True)
 
     def resize(self, event):
         self.canvas.itemconfigure(self.inner, width=event.width)
@@ -93,6 +118,8 @@ class TacticalDisplay(tk.Toplevel):
     def render(self, caption, rows):
         self.caption.set(f"{caption}  //  {datetime.now().strftime('%H:%M:%S')}  //  {len(rows):02d} TEILNEHMER")
         self.last_rows = list(rows)
+        if self.control_active():
+            self.control_view.render(rows)
         active = {row.id for row in rows}
         for key in self.rows.keys() - active:
             self.rows.pop(key)[0].destroy()

@@ -107,7 +107,8 @@ class OverlayStore:
                 profiles[profile.id] = profile
             except (OSError, ValueError, TypeError, KeyError):
                 continue
-        profiles.setdefault(ROOM_OVERLAY, OverlayProfile.from_preset(next(iter(PRESETS)), ROOM_OVERLAY))
+        if not (self.directory / ".room-group.deleted").exists():
+            profiles.setdefault(ROOM_OVERLAY, OverlayProfile.from_preset(next(iter(PRESETS)), ROOM_OVERLAY))
         return profiles
 
     @staticmethod
@@ -142,10 +143,15 @@ class OverlayStore:
                 temp_path = Path(temp.name)
                 json.dump(asdict(profile), temp, ensure_ascii=False, indent=2)
             temp_path.replace(self.directory / f"{profile.id}.json")
+            if profile.id == ROOM_OVERLAY:
+                (self.directory / ".room-group.deleted").unlink(missing_ok=True)
         finally:
             if temp_path is not None:
                 temp_path.unlink(missing_ok=True)
 
     def delete(self, profile_id):
+        if profile_id == ROOM_OVERLAY:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            (self.directory / ".room-group.deleted").write_text("Vom Nutzer entfernt.\n", encoding="utf-8")
         (self.directory / f"{profile_id}.json").unlink(missing_ok=True)
 

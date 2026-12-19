@@ -69,6 +69,7 @@ class DisplayRow:
     health: float | None
     own: bool = False
     values: dict = field(default_factory=dict)
+    life: str | None = None
 
 
 class VitalBar(tk.Canvas):
@@ -126,7 +127,7 @@ class GroupRoom(ttk.Frame):
         self.code = tk.StringVar(master=self)
         self.send = tk.BooleanVar(master=self, value=False)
         self.receive = tk.BooleanVar(master=self, value=True)
-        self.status = tk.StringVar(master=self, value="Raum öffnen oder mit einem Raumcode beitreten.")
+        self.status = tk.StringVar(master=self, value="Raum erstellen oder einem Raum beitreten.")
         self.clipboard_notice = tk.StringVar(master=self)
 
         form = ttk.Frame(self)
@@ -142,15 +143,15 @@ class GroupRoom(ttk.Frame):
 
         actions = ttk.Frame(self)
         actions.pack(fill="x", pady=(8, 12))
-        self.open_button = ttk.Button(actions, text="Internet-Raum öffnen",
+        self.open_button = ttk.Button(actions, text="Raum erstellen",
                                       command=lambda: self.connect(True, internet=True))
-        self.local_button = ttk.Button(actions, text="Lokal öffnen", command=lambda: self.connect(True))
         self.join_button = ttk.Button(actions, text="Beitreten", command=lambda: self.connect(False))
         self.copy_button = ttk.Button(actions, text="Code kopieren", command=self.copy_code)
         self.leave_button = ttk.Button(actions, text="Raum verlassen", command=self.leave)
-        for button in (self.open_button, self.local_button, self.join_button, self.copy_button, self.leave_button):
+        for button in (self.open_button, self.join_button, self.copy_button, self.leave_button):
             button.pack(side="left", padx=(0, 6))
         ttk.Label(actions, textvariable=self.clipboard_notice).pack(side="left")
+        ttk.Label(self, text="Beim Erstellen wird ein verschlüsselter Cloudflare-Tunnel aufgebaut. Beim Beitreten wird die Verbindung über diesen Tunnel hergestellt.", wraplength=900).pack(anchor="w", pady=(0, 10))
 
         self.transfer_controls = ttk.Frame(self)
         self.transfer_controls.pack(fill="x", pady=(0, 8))
@@ -245,7 +246,7 @@ class GroupRoom(ttk.Frame):
         self.receiving_status.set(text)
         self.receiving_status_label.configure(foreground=color)
 
-    def connect(self, host, *, internet=False):
+    def connect(self, host, *, internet=True):
         if self.session is not None:
             return
         try:
@@ -256,9 +257,9 @@ class GroupRoom(ttk.Frame):
         self.host = host
         if host:
             self.code.set("")
-            self.status.set("Internet-Raum wird über Cloudflare geöffnet …" if internet else "Lokaler Raum wird geöffnet …")
+            self.status.set("Verschlüsselter Cloudflare-Tunnel wird erstellt …" if internet else "Lokaler Testraum wird erstellt …")
         else:
-            self.status.set("Internet-Raum wird gesucht …" if self.session.internet else "Lokaler Raum wird gesucht …")
+            self.status.set("Verbindung über den verschlüsselten Cloudflare-Tunnel wird hergestellt …" if self.session.internet else "Lokaler Testraum wird gesucht …")
         self.clipboard_notice.set("")
         self.apply_button_state()
 
@@ -276,7 +277,7 @@ class GroupRoom(ttk.Frame):
 
     def apply_button_state(self):
         in_session = self.session is not None
-        for widget in (self.open_button, self.local_button, self.join_button):
+        for widget in (self.open_button, self.join_button):
             widget.state(["disabled" if in_session else "!disabled"])
         for widget in (self.name_entry, self.code_entry):
             widget.state(["readonly" if in_session else "!readonly"])
@@ -342,7 +343,7 @@ class GroupRoom(ttk.Frame):
             self.transfer_connected = False
             self.transfer_members = ()
             self.update_transfer_controls()
-            self.render_rows([DisplayRow("local", "Du", character_status(health, life), health, True, values)])
+            self.render_rows([DisplayRow("local", "Du", character_status(health, life), health, True, values, life)])
             return
         send, receive = self.send.get(), self.receive.get()
         self.session.update(send, receive, health, life, values, shared_fields)
@@ -365,7 +366,7 @@ class GroupRoom(ttk.Frame):
             self.render_rows([])
             return
         room_status = "Raum geöffnet" if self.host else "Raum verbunden"
-        mode = "Internet über Cloudflare" if self.session.internet else "Lokal auf diesem PC"
+        mode = "Cloudflare · verschlüsselter Tunnel" if self.session.internet else "Lokaler Testraum"
         self.status.set(f"{room_status} · {len(state.members)} im Raum · {mode}")
         self.render_rows([self.member_row(member, receive, health, life, local_query, values) for member in state.members])
 
@@ -373,7 +374,7 @@ class GroupRoom(ttk.Frame):
     def member_row(member, receive, health, life, local_query, values=None):
         if member.own:
             status = character_status(health, life) if local_query else "Lokale Abfrage aus"
-            return DisplayRow(member.id, f"{member.name} (du)", status, health, True, values or {})
+            return DisplayRow(member.id, f"{member.name} (du)", status, health, True, values or {}, life)
         if not receive:
             status = "Empfang aus"
         elif not member.online:
@@ -381,7 +382,7 @@ class GroupRoom(ttk.Frame):
         elif not member.sharing:
             status = "Teilt keine Telemetrie"
         else:
-            return DisplayRow(member.id, member.name, character_status(member.health, member.status), member.health, False, member.telemetry)
+            return DisplayRow(member.id, member.name, character_status(member.health, member.status), member.health, False, member.telemetry, member.status)
         return DisplayRow(member.id, member.name, status, None)
 
     def render_rows(self, rows):

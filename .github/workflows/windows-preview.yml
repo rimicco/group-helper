@@ -6,7 +6,7 @@ on:
       tag:
         description: Tag for the private Windows test release
         type: string
-        default: v0.2.0-preview.3
+        default: v0.2.0-preview.4
   push:
     branches: [main]
     paths:
@@ -99,7 +99,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || 'v0.2.0-preview.3' }}
+          RELEASE_TAG: ${{ inputs.tag || 'v0.2.0-preview.4' }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]; then
             echo "Invalid preview tag" >&2
@@ -118,13 +118,15 @@ jobs:
             sha256sum --check SHA256SUMS.txt
           )
           cat > notes.md <<EOF
-          Telemetrie Helfer 0.2 Vorschau 3: getrennte Start-/Pause-Buttons für Datenfreigabe und Gruppenempfang, jeweils mit eigenem Übertragungsstatus.
+          Telemetrie Helfer 0.2 Vorschau 4: vereinfachter Raumzugang, dauerhaft entfernbare Overlays, große grüne Freigabekästchen und eine Kontrollansicht aller Telemetriefelder.
 
           Lade die Windows-ZIP unter **Assets**, entpacke den gesamten Ordner und starte **Telemetrie Helfer.exe**.
 
           **Einrichtung:** Im Spiel Options → Comms, FOIP, VR & Head Tracking → Game Telemetry auf Yes setzen. Für Leistungsdaten zusätzlich Game Telemetry Debug Info aktivieren. Die dort angezeigte Passphrase im Helfer über **Telemetrie einrichten** hinterlegen und **Telemetrie starten** wählen. Screenshots werden lokal erkannt; die Passphrase lässt sich nur für die Sitzung oder im geschützten Windows-Speicher hinterlegen.
 
           **Datenfreigabe:** Jeder Teilnehmer wählt einzelne Felder oder Themen. Im Spiel werden fehlende Angaben ausgeblendet. Für den zweiten Monitor stehen ein Gefechtslagebild und ein getrenntes Technikfenster bereit. Eigene HUD-Werte werden anhand einer anpassbaren Auswahl ausgelassen.
+
+          **Neu:** Mit **Raum erstellen** einen verschlüsselten Cloudflare-Tunnel aufbauen oder einem Raum beitreten. **Lokal öffnen** entfällt. Im Tab Overlays ist **Overlay entfernen** direkt unter der Liste erreichbar, auch für das Standardprofil. Im zweiten Monitor zeigt **Kontrollansicht · alle Felder** eigene und empfangene Werte samt Datenstatus, Suche und Vollansicht. Die Datenfreigabe bleibt maßgeblich für fremde Werte.
 
           Die Versionsprüfung kann bei diesem privaten Repository keine öffentlichen Release-Metadaten abrufen. Repository-Sichtbarkeit und Projektlizenz sind unverändert.
 

@@ -74,3 +74,24 @@ Prüfumfang: unabhängige Buttonbedienung, eingeschalteter Empfang bei pausierte
 ### Ergänzung 0.2.0-preview.3
 
 Die Start-/Pause-Buttons verwenden reine Textbeschriftungen. Dadurch entfällt eine bei der visuellen Linux-Prüfung beobachtete fehlerhafte Darstellung der vorangestellten Play-Symbole. Verhalten, Freigaben und Statusanzeigen entsprechen Vorschau 2. Die Testsuite umfasst jetzt 27 Prüfungen. Lokal mit X-Display: 22 bestanden, fünf Windows-Prüfungen plattformbedingt übersprungen.
+
+## Ergänzung 0.2.0-preview.4 · Räume, Overlays und Kontrollansicht
+
+Grundlage: `2011d938ff54e19b3b1dd49a8ef6d30ad928872d`. Freigegebener Änderungsumfang vom 19.12.2026:
+
+| Anforderung | Umsetzung | Prüfung |
+| --- | --- | --- |
+| Raum erstellen, lokaler Button entfällt | Eine Erstellen-Schaltfläche verwendet immer den Internetmodus. Der lokale Testmodus bleibt ausschließlich für Entwicklungstests erreichbar. | Desktoptest prüft Beschriftung, entfernten Button und Internetargument. |
+| Korrigierter Einstiegshinweis | Exakt: „Raum erstellen oder einem Raum beitreten.“ | Desktoptest prüft den vollständigen Text. |
+| Cloudflare-Verbindung erklären | Dauerhafter Hinweis sowie Status während Erstellung, Beitritt und Verbindung. Ein Gast verbindet sich über den vorhandenen Tunnel. | Desktoptest für Erstellen-Status; bestehende HTTPS-, Tunnel- und Einladungsprüfungen. |
+| Overlay entfernen | Sichtbarer Button direkt unter der Liste und Entf-Taste; auch das Standardprofil löschbar. Geplante Speicheraufträge und offene Fenster werden entfernt. Eine Löschmarkierung verhindert die automatische Wiederherstellung des Standardprofils. | Löschen des letzten Profils, offenes Fenster, ausstehender Speicherauftrag, Neustart und ausdrückliches Neuanlegen. |
+| Größere grüne Freigabekästchen | Gemeinsame DPI-skalierte Checkbox-Bilder wie bei Telemetriefeldern; größere Zeilen, grüne Auswahl, Querstrich bei Teilauswahl; Gruppen- und Tastaturbedienung. | Echte Tk-Bilder und Zeilenhöhe sowie Einzel-/Gruppenauswahl geprüft; visuell mit Testdaten kontrolliert. |
+| Kontrollansicht im zweiten Monitor | Zusätzlicher Reiter mit Spieler, Thema, Feld, Wert und Datenstatus. Suchfilter, nur vorhandene Werte, Scrollleisten und vollständiger Wert per Doppelklick. | Null/False, fehlende Fremdwerte, Suche, tatsächliche lokale Feldauswertung und Rückkehr zur Kartenansicht. |
+
+Die normale Kontrollansicht enthält 179 Schema-Pfade und zwei abgeleitete Felder für HP und Lebensstatus. Sie fordert während ihrer Anzeige alle eigenen Felder aus dem bereits gestarteten Stream an; sie aktiviert keine Verbindung und erweitert keine Freigabemaske. Andere Teilnehmer liefern weiter ausschließlich freigegebene Werte. Fehlende Fremdwerte heißen deshalb „Nicht empfangen“ und werden nicht als sicher gesperrt oder sicher vom Spiel fehlend ausgegeben. Ein Oberflächentext wie „Teilt keine Telemetrie“ wird nicht als gemessener Lebensstatus behandelt. Die Kontrollansicht im Technikfenster bleibt auf technische Felder begrenzt.
+
+Listenwerte werden bis zu viermal pro Sekunde aktualisiert. Unveränderte Zeilen bleiben bestehen; Such- und Reiterwechsel aktualisieren sofort. Damit bleiben Auswahl und Scrollposition bei eintreffenden Daten nutzbar. Die Kartenansicht wird auch bei verborgenem Reiter weiter bereinigt, wenn Daten wegfallen.
+
+Verschlüsselung bezeichnet den HTTPS-Transport zum Cloudflare-Endpunkt und den Cloudflare-Tunnel, nicht eine Ende-zu-Ende-Verschlüsselung der Raumteilnehmer. Transport, Einladungsprüfung, Freigabeprotokoll und DNS-Ausweichweg werden durch die Beschriftungsänderung nicht verändert.
+
+Prüfumfang vor Veröffentlichung: **31 Tests**, lokal mit X-Display **26 bestanden**, fünf Windows-Prüfungen plattformbedingt übersprungen. Visuelle Kontrolle der Raumseite, grünen Datenfreigabe und Kontrollansicht mit ausdrücklich simulierten Daten; Python-Kompilierung und `git diff --check`. Der Windows-Workflow führt alle 31 Tests sowie Paketierung, Prüfsummenprüfung und ClamAV-Prüfung aus. Der externe Tunnel-Smoke-Test ist weiterhin separat und nicht blockierend; ein automatisierter Spiel-Live-Test ist nicht möglich.

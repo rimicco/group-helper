@@ -305,7 +305,7 @@ class OverlayManager(ttk.Frame):
         self.schema_keys = set()
         self.loading = False
         self.hide_hud = tk.BooleanVar(master=self, value=True)
-        self.selected = ROOM_OVERLAY
+        self.selected = ROOM_OVERLAY if ROOM_OVERLAY in self.profiles else next(iter(self.profiles), None)
 
         self.preset = tk.StringVar(master=self, value=next(iter(PRESETS)))
         self.caption = tk.StringVar(master=self)
@@ -331,6 +331,9 @@ class OverlayManager(ttk.Frame):
         self.list.column("name", width=157, minwidth=100)
         self.list.pack(fill="both", expand=True)
         self.list.bind("<<TreeviewSelect>>", self.select)
+        self.list.bind("<Delete>", self.remove)
+        self.delete_button = ttk.Button(left, text="Overlay entfernen", command=self.remove)
+        self.delete_button.pack(fill="x", pady=(6, 0))
 
         appearance = ttk.Frame(right)
         appearance.pack(fill="x", pady=(0, 5))
@@ -350,8 +353,7 @@ class OverlayManager(ttk.Frame):
         controls.pack(fill="x", pady=(1, 7))
         self.show_button = ttk.Button(controls, command=self.toggle)
         self.move_button = ttk.Button(controls, command=self.toggle_move)
-        self.delete_button = ttk.Button(controls, text="Entfernen", command=self.remove)
-        for button in (self.show_button, self.move_button, self.delete_button):
+        for button in (self.show_button, self.move_button):
             button.pack(side="left", padx=(0, 5))
         ttk.Label(right, textvariable=self.notice, wraplength=410).pack(anchor="w")
 
@@ -383,6 +385,8 @@ class OverlayManager(ttk.Frame):
         self.load_profile()
 
     def configure_hud(self):
+        if self.selected not in self.profiles:
+            return
         window = tk.Toplevel(self)
         window.title("Eigene HUD-Anzeigen abgleichen")
         window.geometry("640x620")
@@ -404,7 +408,8 @@ class OverlayManager(ttk.Frame):
                 self.list.item(key, values=(name,))
             else:
                 self.list.insert("", "end", iid=key, values=(name,))
-        self.list.selection_set(self.selected)
+        if self.selected in self.profiles:
+            self.list.selection_set(self.selected)
 
     def select(self, _event=None):
         selection = self.list.selection()
@@ -414,6 +419,12 @@ class OverlayManager(ttk.Frame):
 
     def load_profile(self):
         self.loading = True
+        if self.selected not in self.profiles:
+            self.caption.set("")
+            self.loading = False
+            self.list_fields()
+            self.controls()
+            return
         profile = self.profiles[self.selected]
         self.caption.set(profile.title)
         self.border.set(profile.border)
@@ -426,16 +437,18 @@ class OverlayManager(ttk.Frame):
         self.controls()
 
     def add(self):
-        profile = OverlayProfile.from_preset(self.preset.get())
+        canonical = ROOM_OVERLAY if self.preset.get() == next(iter(PRESETS)) and ROOM_OVERLAY not in self.profiles else None
+        profile = OverlayProfile.from_preset(self.preset.get(), canonical)
         self.profiles[profile.id] = profile
         self.selected = profile.id
         self.refresh_list()
         self.load_profile()
         self.queue_save(profile)
 
-    def remove(self):
-        key = self.selected
-        if key == ROOM_OVERLAY:
+    def remove(self, _event=None):
+        selection = self.list.selection()
+        key = selection[0] if selection else self.selected
+        if key not in self.profiles:
             return
         try:
             self.store.delete(key)
@@ -448,7 +461,7 @@ class OverlayManager(ttk.Frame):
             self.windows.pop(key).destroy()
         del self.profiles[key]
         self.list.delete(key)
-        self.selected = ROOM_OVERLAY
+        self.selected = next(iter(self.profiles), None)
         self.refresh_list()
         self.load_profile()
 
@@ -457,7 +470,7 @@ class OverlayManager(ttk.Frame):
         self.update_style()
 
     def update_style(self):
-        if self.loading:
+        if self.loading or self.selected not in self.profiles:
             return
         profile = self.profiles[self.selected]
         profile.title = self.caption.get()[:80]
@@ -472,9 +485,11 @@ class OverlayManager(ttk.Frame):
         self.queue_save(profile)
 
     def list_fields(self):
-        profile = self.profiles[self.selected]
         previous = self.fields.selection()
         self.fields.delete(*self.fields.get_children())
+        if self.selected not in self.profiles:
+            return
+        profile = self.profiles[self.selected]
         keys = dict.fromkeys([*profile.fields, *ROOM_FIELDS, OXYGEN, *sorted(self.schema_keys)])
         token = self.search.get().casefold().strip()
         for theme, title in THEMES.items():
@@ -491,14 +506,14 @@ class OverlayManager(ttk.Frame):
 
     def cycle_mode(self, event):
         key = self.fields.identify_row(event.y)
-        if key:
+        if key and self.selected in self.profiles:
             self.fields.selection_set(key)
             mode = self.profiles[self.selected].fields.get(key, HIDDEN)
             self.set_mode(MODES[(MODES.index(mode) + 1) % len(MODES)])
 
     def set_mode(self, mode):
         selected = self.fields.selection()
-        if not selected:
+        if not selected or self.selected not in self.profiles:
             return
         profile = self.profiles[self.selected]
         field = selected[0]
@@ -517,6 +532,14 @@ class OverlayManager(ttk.Frame):
 
     def toggle(self, profile_id=None):
         key = profile_id or self.selected
+        if key == ROOM_OVERLAY and key not in self.profiles:
+            self.profiles[key] = OverlayProfile.from_preset(next(iter(PRESETS)), ROOM_OVERLAY)
+            self.selected = key
+            self.refresh_list()
+            self.load_profile()
+            self.queue_save(self.profiles[key])
+        if key not in self.profiles:
+            return
         window = self.windows.get(key)
         if window is None:
             self.windows[key] = TelemetryOverlay(self, self.profiles[key])
@@ -538,10 +561,16 @@ class OverlayManager(ttk.Frame):
 
     def controls(self):
         current = self.visible(self.selected)
+        selected = self.selected in self.profiles
+        self.show_button.state(["!disabled" if selected else "disabled"])
         self.show_button.configure(text="Ausblenden" if current else "Einblenden")
         self.move_button.state(["!disabled" if current else "disabled"])
         self.move_button.configure(text="Position bestätigen" if current and current.moving else "Overlay verschieben")
-        self.delete_button.state(["disabled" if self.selected == ROOM_OVERLAY else "!disabled"])
+        self.delete_button.state(["!disabled" if selected else "disabled"])
+        if not selected:
+            self.notice.set("Kein Overlay ausgewählt. Mit + Overlay eine Vorlage hinzufügen.")
+        elif self.notice.get().startswith("Kein Overlay ausgewählt"):
+            self.notice.set("")
 
     def active_game_fields(self):
         return game_fields(key for uid, profile in self.profiles.items()

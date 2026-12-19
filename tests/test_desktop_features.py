@@ -33,6 +33,14 @@ class DesktopFeaturesTest(unittest.TestCase):
                 self.fail("Desktopzustand nicht erreicht")
             try:
                 self.assertIn("Teilen pausiert", app.group.sharing_status.get())
+                self.assertEqual(app.group.open_button.cget("text"), "Raum erstellen")
+                self.assertFalse(hasattr(app.group, "local_button"))
+                self.assertEqual(app.group.status.get(), "Raum erstellen oder einem Raum beitreten.")
+                with patch("group_room.RoomSession") as session:
+                    app.group.open_button.invoke()
+                    self.assertTrue(session.call_args.kwargs["internet"])
+                    self.assertIn("Cloudflare", app.group.status.get())
+                    app.group.leave()
                 app.group.start_sharing_button.invoke()
                 self.assertTrue(app.group.send.get())
                 self.assertIn("Raumverbindung", app.group.sharing_status.get())
@@ -63,6 +71,10 @@ class DesktopFeaturesTest(unittest.TestCase):
                 self.assertIsNot(app.group.monitor, app.group.technical_monitor)
                 self.assertTrue(all(k.startswith(("game.", "header.")) for k in app.group.technical_monitor.available))
                 self.assertFalse(any(k.startswith(("game.", "header.")) for k in app.group.monitor.available))
+                monitor = app.group.monitor
+                monitor.view_tabs.select(monitor.control_page)
+                balance = "actor.state.uec_balance"
+                pump(lambda: balance in app.overlay_fields)
                 app.overlays.preset.set("Schiff und Systeme")
                 app.overlays.add()
                 app.overlays.toggle()
@@ -76,12 +88,21 @@ class DesktopFeaturesTest(unittest.TestCase):
                 frame.vehicle.state.health = 0
                 frame.vehicle.state.power.engines = False
                 frame.game.debug.fps = 60
+                frame.actor.state.uec_balance = 1234
                 publish = reader.call_args.args[1]
                 publish("Stream verbunden", frame)
-                pump(lambda: overlay.winfo_ismapped())
-                self.assertTrue(any("0 %" in tile[2].cget("text") and "Nein" in tile[2].cget("text") for tile in overlay.summary.tiles.values()))
+                pump(lambda: any("0 %" in tile[2].cget("text") and "Nein" in tile[2].cget("text")
+                                 for tile in overlay.summary.tiles.values()))
+                self.assertTrue(overlay.winfo_ismapped())
                 self.assertTrue(app.group.monitor.rows)
                 self.assertTrue(app.group.technical_monitor.rows)
+                pump(lambda: monitor.control_view.tree.exists("local:" + balance) and
+                     monitor.control_view.tree.set("local:" + balance, "status") == "Vorhanden")
+                monitor.control_view.search.set("Kontostand")
+                self.assertEqual(len(monitor.control_view.tree.get_children()), 1)
+                monitor.view_tabs.select(monitor.cards_page)
+                root.update()
+                self.assertNotIn(balance, monitor.requested_fields())
                 app.stop_telemetry()
                 pump(lambda: not overlay.winfo_ismapped())
                 self.assertIs(app.overlays.visible(app.overlays.selected), overlay)
