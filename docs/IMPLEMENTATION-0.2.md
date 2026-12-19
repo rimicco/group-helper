@@ -57,3 +57,16 @@ Zusätzlich: echte lokale Tesseract-Erkennung eines Testbildes, Python-Kompilier
 - [Microsoft: lokale Windows-OCR](https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrengine)
 - [Keyring: Betriebssystem-Passwortspeicher](https://keyring.readthedocs.io/en/stable/)
 - [GitHub: Releases](https://docs.github.com/en/rest/releases/releases)
+
+## Ergänzung 0.2.0-preview.2 · Senden und Empfangen
+
+Die bisherigen Sende-/Empfangshaken im Gruppenraum sind durch zwei unabhängige Bereiche mit Start-/Pause-Buttons ersetzt. Datenfreigabe bestimmt weiterhin den Inhalt; die Buttons steuern die jeweilige Übertragung. Die Auswahl wird beim Pausieren nicht verändert.
+
+| Bereich | Buttons | Status |
+| --- | --- | --- |
+| Eigene Freigabe | Daten teilen / Teilen pausieren | Pause, fehlende Verbindung, fehlende Feldauswahl, gestoppter Abruf, fehlende Werte, ausstehende Bestätigung, aktive Freigabe mit Feldzahl |
+| Gruppenempfang | Gruppendaten empfangen / Empfang pausieren | Pause, fehlende Verbindung, keine weiteren Teilnehmer, niemand teilt, noch keine Werte, Daten liefernde Spieler |
+
+Aktives Teilen wird erst angezeigt, wenn der Raum das Senden bestätigt und tatsächlich ausgewählte Messwerte vorhanden sind. Nullwerte und ausgeschaltete Systeme zählen als Daten. Der Empfang hängt nicht davon ab, ob eigene Daten geteilt werden. Bei schmalen Fenstern wechseln die beiden Bereiche untereinander.
+
+Prüfumfang: unabhängige Buttonbedienung, eingeschalteter Empfang bei pausiertem Senden, Zustandswechsel und adaptive Anordnung im Desktoptest; vorhandene/fehlende Werte, ausstehende Raumbestätigung und Filterung eigener bzw. nicht sendender Teilnehmer in den Statustests. Die bisherigen Sicherheits-, OCR-, Raum- und Fensterprüfungen bleiben erhalten.

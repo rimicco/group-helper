@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from credentials import CredentialError, CredentialStore, extract_passphrase, recognize_image
-from group_room import DisplayRow
+from group_room import DisplayRow, sending_status, receiving_status
 from overlays import TelemetryOverlay
-from room import _Room, shared_values
+from room import _Room, RoomMember, shared_values
 from telemetry import FrameCache, catalog, field_value, load_response_type, read_stream
 from telemetry_fields import field_label, formatted, present, theme_for
 from version_check import check_releases, newer_release, version_key
@@ -31,6 +31,31 @@ class TelemetryFeaturesTest(unittest.TestCase):
         for value in (None, "", [], [None], float("nan")): self.assertFalse(present(value))
         self.assertEqual(formatted("vehicle.state.flight.instruments.hydrogen_fuel", 0), "0 %")
         self.assertEqual(formatted("vehicle.state.power.engines", False), "Nein")
+
+    def test_sending_indicator_requires_connection_permission_data_and_confirmation(self):
+        speed = "vehicle.state.flight.instruments.speed"
+        engines = "vehicle.state.power.engines"
+        arguments = (True, True, True, {speed, engines}, None, None, {speed: 0, engines: False})
+        self.assertIn("Raumbestätigung", sending_status(*arguments)[0])
+        self.assertIn("2 Felder", sending_status(*arguments, acknowledged=True)[0])
+        self.assertIn("pausiert", sending_status(False, *arguments[1:], acknowledged=True)[0])
+        self.assertIn("Raumverbindung", sending_status(True, False, *arguments[2:])[0])
+        self.assertIn("Telemetrie zuerst starten", sending_status(True, True, False, *arguments[3:])[0])
+        self.assertIn("keine Felder", sending_status(True, True, True, set(), None, None, {speed: 0})[0])
+        self.assertIn("wartet auf freigegebene Spieldaten", sending_status(True, True, True, {speed}, None, None, {})[0])
+        self.assertIn("1 Feld", sending_status(True, True, True, {"room.health"}, 0, None, {}, acknowledged=True)[0])
+
+    def test_receiving_indicator_excludes_own_offline_and_unshared_values(self):
+        own = RoomMember("own", "Du", True, True, True, 80, "alive")
+        peer = RoomMember("peer", "Team", False, True, True, 0)
+        self.assertIn("pausiert", receiving_status(False, True, [peer])[0])
+        self.assertIn("Raumverbindung", receiving_status(True, False, [peer])[0])
+        self.assertIn("keine weiteren Teilnehmer", receiving_status(True, True, [own])[0])
+        self.assertIn("1 Spieler", receiving_status(True, True, [own, peer])[0])
+        silent = RoomMember("silent", "Team", False, True, False, None)
+        self.assertIn("niemand teilt", receiving_status(True, True, [silent])[0])
+        waiting = RoomMember("waiting", "Team", False, True, True, None)
+        self.assertIn("wartet auf freigegebene Gruppendaten", receiving_status(True, True, [waiting])[0])
 
     def test_overlay_follows_each_member_and_hides_only_own_hud_fields(self):
         speed = "vehicle.state.flight.instruments.speed"

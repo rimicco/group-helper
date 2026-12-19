@@ -2,7 +2,7 @@
 
 Star-Citizen-Gruppenhelfer mit thematischen Spiel-Overlays, einem Gefechtslagebild und einem separaten Technikmonitor. Jeder Teilnehmer entscheidet selbst, welche seiner Daten er mit dem Raum teilt. Zuschauer benötigen keinen laufenden Spielclient.
 
-Aktuelle Entwicklungsversion: **0.2.0-preview.1**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
+Aktuelle Entwicklungsversion: **0.2.0-preview.2**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
 
 ## Windows starten
 
@@ -61,7 +61,10 @@ Force Feedback ist im Schema definiert, wird laut offizieller Dokumentation derz
 1. Gastgeber: **Internet-Raum öffnen**. Nach erfolgreicher HTTPS-Prüfung den Code mit Präfix **NET.** kopieren. Für zwei Instanzen auf demselben PC ist **Lokal öffnen** vorgesehen.
 2. Mitspieler: Anzeigename und Raumcode eintragen und **Beitreten** wählen.
 3. Im Tab **Datenfreigabe** eigene Themen oder Felder freigeben. Neue Telemetriefelder sind zunächst nicht freigegeben; HP und Lebensstatus sind die bisherigen Voreinstellungen.
-4. **Eigene Telemetrie senden** im Gruppenraum aktivieren. Lokaler Abruf und Senden sind getrennt. **Telemetrie der Gruppe empfangen** lässt sich unabhängig steuern.
+4. Mit **Daten teilen** die ausgewählte Freigabe starten; mit **Teilen pausieren** vollständig pausieren, ohne die Feldauswahl zu verändern.
+5. Den Empfang unabhängig davon mit **Gruppendaten empfangen** beziehungsweise **Empfang pausieren** steuern. Lokaler Abruf, Senden und Empfangen bleiben getrennte Funktionen.
+
+Beide Bereiche haben eine eigene Statusanzeige. Beim Teilen werden fehlende Raumverbindung, fehlende Feldauswahl, gestoppter lokaler Abruf und fehlende Messwerte unterschieden. **Daten werden geteilt** erscheint erst nach der Raumbestätigung. Beim Empfang werden Bereitschaft, Pause, wartende Daten und tatsächlich Daten liefernde Spieler angezeigt. Nullwerte gelten als vorhandene Daten. Bei schmalen Fenstern stehen die beiden Bereiche untereinander.
 
 Der Sender filtert Werte vor der Übertragung, der Raumdienst prüft die Freigabe erneut. Bei einer Abwahl ersetzt der nächste Synchronisationszyklus den alten Datensatz; zurückgezogene Angaben bleiben nicht im Raumzustand. Die Aktualisierung erfolgt lokal etwa alle 0,4 s, bei entfernten Gästen etwa alle 0,65 s. Nicht freigegebene Felder werden nicht ausgeliefert. Der frei gewählte Raum-Anzeigename und die Teilnehmerliste bleiben für Raumteilnehmer sichtbar. Der separate Ingame-Spielerhandle ist ein freigebbares Telemetriefeld.
 
@@ -135,3 +138,5 @@ Umsetzung, Prüfumfang und Grenzen: [docs/IMPLEMENTATION-0.2.md](docs/IMPLEMENTA
 
 
 - **19.12.2026** · Entwicklung 0.2: geführte Passphrase-Einrichtung, lokale Screenshot-OCR, sicherer Sitzungsspeicher, thematischer Feldkatalog und granulare Raumfreigabe. Datenabhängige Overlays, eigener HUD-Abgleich, Gefechtslagebild, separater Technikmonitor, Revisionscache für Aufträge und einmalige Versionsprüfung ergänzt. Sichtbarkeit und Projektlizenz bleiben unverändert.
+
+- **19.12.2026** · Vorschau 0.2.0-preview.2: Sende- und Empfangshaken durch unabhängige Start-/Pause-Buttons mit eigenen Statusanzeigen ersetzt. Veraltete Einschränkung auf HP/Status aus der Bedienoberfläche entfernt.

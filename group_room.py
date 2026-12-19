@@ -5,7 +5,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from overlay_settings import ROOM_OVERLAY
-from room import LIFE_LABELS, RoomError, RoomSession
+from room import LIFE_LABELS, RoomError, RoomSession, shared_values
+from telemetry_fields import present
 
 SURFACE = "#101a29"
 CARD = "#192738"
@@ -13,6 +14,47 @@ TRACK = "#26384d"
 TEXT = "#f0f5fc"
 MUTED = "#a7b9ce"
 HEALTH_COLOR = "#246857"
+ACTIVE_COLOR = "#167248"
+WAIT_COLOR = "#9b650b"
+PAUSED_COLOR = "#4e5967"
+
+
+def sending_status(enabled, connected, local_query, shared_fields, health, life, values, acknowledged=False):
+    if not enabled:
+        return "Teilen pausiert · es werden keine Daten geteilt", PAUSED_COLOR
+    if not connected:
+        return "Teilen bereit · wartet auf Raumverbindung", WAIT_COLOR
+    permitted = {"room.health", "room.status"} if shared_fields is None else set(shared_fields)
+    if not permitted:
+        return "Nicht geteilt · keine Felder unter Datenfreigabe ausgewählt", WAIT_COLOR
+    if not local_query:
+        return "Nicht geteilt · Telemetrie zuerst starten", WAIT_COLOR
+    count = sum(present(value) for value in shared_values(values, permitted).values())
+    count += int("room.health" in permitted and health is not None)
+    count += int("room.status" in permitted and life is not None)
+    if not count:
+        return "Nicht geteilt · wartet auf freigegebene Spieldaten", WAIT_COLOR
+    if not acknowledged:
+        return "Teilen wird gestartet · wartet auf Raumbestätigung", WAIT_COLOR
+    return f"Daten werden geteilt · {count} {'Feld' if count == 1 else 'Felder'}", ACTIVE_COLOR
+
+
+def receiving_status(enabled, connected, members):
+    if not enabled:
+        return "Empfang pausiert · Gruppendaten werden nicht angezeigt", PAUSED_COLOR
+    if not connected:
+        return "Empfang bereit · wartet auf Raumverbindung", WAIT_COLOR
+    peers = [member for member in members if not member.own and member.online]
+    if not peers:
+        return "Empfang aktiv · keine weiteren Teilnehmer online", ACTIVE_COLOR
+    sources = [member for member in peers if member.sharing]
+    if not sources:
+        return "Empfang aktiv · noch niemand teilt Daten", ACTIVE_COLOR
+    received = sum(bool(member.health is not None or member.status is not None or
+                        any(present(value) for value in member.telemetry.values())) for member in sources)
+    if not received:
+        return "Empfang aktiv · wartet auf freigegebene Gruppendaten", WAIT_COLOR
+    return f"Empfängt Gruppendaten · {received} Spieler", ACTIVE_COLOR
 
 
 def percent_text(value):
@@ -75,6 +117,10 @@ class GroupRoom(ttk.Frame):
         self.technical_monitor = None
         self.rows = []
         self.connected = False
+        self.transfer_members = ()
+        self.transfer_context = (None, None, False, {}, None)
+        self.transfer_connected = False
+        self.transfer_columns = None
 
         self.name = tk.StringVar(master=self, value="Spieler")
         self.code = tk.StringVar(master=self)
@@ -106,9 +152,36 @@ class GroupRoom(ttk.Frame):
             button.pack(side="left", padx=(0, 6))
         ttk.Label(actions, textvariable=self.clipboard_notice).pack(side="left")
 
-        ttk.Checkbutton(self, text="Eigene Telemetrie senden (HP und Status)",
-                        variable=self.send).pack(anchor="w")
-        ttk.Checkbutton(self, text="Telemetrie der Gruppe empfangen", variable=self.receive).pack(anchor="w")
+        self.transfer_controls = ttk.Frame(self)
+        self.transfer_controls.pack(fill="x", pady=(0, 8))
+        self.transfer_controls.columnconfigure((0, 1), weight=1)
+        self.send_box = ttk.LabelFrame(self.transfer_controls, text="Eigene Daten teilen", padding=10)
+        self.receive_box = ttk.LabelFrame(self.transfer_controls, text="Gruppendaten empfangen", padding=10)
+        self.send_box.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        self.receive_box.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        send_buttons = ttk.Frame(self.send_box)
+        send_buttons.pack(anchor="w")
+        self.start_sharing_button = ttk.Button(send_buttons, text="▶ Daten teilen", command=lambda: self.set_sending(True))
+        self.pause_sharing_button = ttk.Button(send_buttons, text="■ Teilen pausieren", command=lambda: self.set_sending(False))
+        self.start_sharing_button.pack(side="left", padx=(0, 6))
+        self.pause_sharing_button.pack(side="left")
+        self.sharing_status = tk.StringVar(master=self)
+        self.sharing_status_label = ttk.Label(self.send_box, textvariable=self.sharing_status, wraplength=430)
+        self.sharing_status_label.pack(anchor="w", pady=(8, 3))
+        self.sharing_hint = ttk.Label(self.send_box, text="Überträgt die unter Datenfreigabe ausgewählten Informationen.", wraplength=430)
+        self.sharing_hint.pack(anchor="w")
+        receive_buttons = ttk.Frame(self.receive_box)
+        receive_buttons.pack(anchor="w")
+        self.start_receiving_button = ttk.Button(receive_buttons, text="▶ Gruppendaten empfangen", command=lambda: self.set_receiving(True))
+        self.pause_receiving_button = ttk.Button(receive_buttons, text="■ Empfang pausieren", command=lambda: self.set_receiving(False))
+        self.start_receiving_button.pack(side="left", padx=(0, 6))
+        self.pause_receiving_button.pack(side="left")
+        self.receiving_status = tk.StringVar(master=self)
+        self.receiving_status_label = ttk.Label(self.receive_box, textvariable=self.receiving_status, wraplength=430)
+        self.receiving_status_label.pack(anchor="w", pady=(8, 3))
+        self.receiving_hint = ttk.Label(self.receive_box, text="Empfang unabhängig vom Teilen eigener Daten steuern.", wraplength=430)
+        self.receiving_hint.pack(anchor="w")
+        self.transfer_controls.bind("<Configure>", self.layout_transfer_controls)
         ttk.Label(self, textvariable=self.status, wraplength=525).pack(anchor="w", pady=(8, 8))
 
         views = ttk.Frame(self)
@@ -134,6 +207,43 @@ class GroupRoom(ttk.Frame):
         scroll.pack(side="right", fill="y")
         self.tree.configure(yscrollcommand=scroll.set)
         self.apply_button_state()
+
+    def layout_transfer_controls(self, event):
+        columns = 2 if event.width >= 800 else 1
+        width = max(250, event.width // columns - 42)
+        for label in (self.sharing_status_label, self.sharing_hint, self.receiving_status_label, self.receiving_hint):
+            label.configure(wraplength=width)
+        if columns == self.transfer_columns:
+            return
+        self.transfer_columns = columns
+        self.send_box.grid_configure(row=0, column=0, padx=(0, 6) if columns == 2 else 0)
+        self.receive_box.grid_configure(row=0 if columns == 2 else 1, column=1 if columns == 2 else 0,
+                                       padx=(6, 0) if columns == 2 else 0, pady=0 if columns == 2 else (8, 0))
+        self.transfer_controls.columnconfigure(1, weight=1 if columns == 2 else 0)
+
+    def set_sending(self, enabled):
+        self.send.set(enabled)
+        self.update_transfer_controls()
+
+    def set_receiving(self, enabled):
+        self.receive.set(enabled)
+        self.update_transfer_controls()
+
+    def update_transfer_controls(self):
+        sending, receiving = self.send.get(), self.receive.get()
+        self.start_sharing_button.state(["disabled" if sending else "!disabled"])
+        self.pause_sharing_button.state(["!disabled" if sending else "disabled"])
+        self.start_receiving_button.state(["disabled" if receiving else "!disabled"])
+        self.pause_receiving_button.state(["!disabled" if receiving else "disabled"])
+        connected = self.session is not None and self.connected and self.transfer_connected
+        acknowledged = any(member.own and member.online and member.sharing for member in self.transfer_members)
+        text, color = sending_status(sending, connected, self.transfer_context[2], self.transfer_context[4],
+                                     self.transfer_context[0], self.transfer_context[1], self.transfer_context[3], acknowledged)
+        self.sharing_status.set(text)
+        self.sharing_status_label.configure(foreground=color)
+        text, color = receiving_status(receiving, connected, self.transfer_members)
+        self.receiving_status.set(text)
+        self.receiving_status_label.configure(foreground=color)
 
     def connect(self, host, *, internet=False):
         if self.session is not None:
@@ -174,6 +284,7 @@ class GroupRoom(ttk.Frame):
         for widget in (self.copy_button, self.monitor_button):
             widget.state(["!disabled" if self.connected else "disabled"])
         self.overlay_controls()
+        self.update_transfer_controls()
 
     def overlay_controls(self):
         compact = self.overlays.visible(ROOM_OVERLAY)
@@ -225,22 +336,30 @@ class GroupRoom(ttk.Frame):
     def refresh(self, health, life, local_query, values=None, shared_fields=None):
         values = values or {}
         self.local_values = values
+        self.transfer_context = (health, life, local_query, values, shared_fields)
         self.overlay_controls()
         if self.session is None:
+            self.transfer_connected = False
+            self.transfer_members = ()
+            self.update_transfer_controls()
             self.render_rows([DisplayRow("local", "Du", character_status(health, life), health, True, values)])
             return
         send, receive = self.send.get(), self.receive.get()
         self.session.update(send, receive, health, life, values, shared_fields)
         state = self.session.snapshot()
+        self.transfer_members = state.members
+        self.transfer_connected = bool(state.code) and not state.message and not state.error
         if state.error:
             self.leave(state.error)
             return
         if not state.code:
+            self.update_transfer_controls()
             return
         if not self.connected:
             self.connected = True
             self.code.set(state.code)
             self.apply_button_state()
+        self.update_transfer_controls()
         if state.message:
             self.status.set(state.message)
             self.render_rows([])
