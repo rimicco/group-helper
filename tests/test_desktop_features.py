@@ -9,6 +9,35 @@ from unittest.mock import patch
 
 @unittest.skipUnless(os.name == "nt" or os.environ.get("DISPLAY"), "Desktop-Anzeige benötigt")
 class DesktopFeaturesTest(unittest.TestCase):
+    def test_all_fields_default_on_and_saved_sharing_choices_are_preserved(self):
+        import tkinter as tk
+        from group_helper import GroupHelper
+        from telemetry import load_response_type
+        from telemetry_fields import theme_for
+        response = load_response_type()
+        for saved in (None, [], ["room.health"]):
+            with self.subTest(saved=saved), TemporaryDirectory() as work, patch(
+                "overlay_settings.config_directory", return_value=Path(work)/"overlays"
+            ), patch("group_helper.CredentialStore") as credentials:
+                from preferences import Preferences
+                if saved is not None:
+                    Preferences().set("shared_fields", saved)
+                credentials.return_value.load.return_value = None
+                root = tk.Tk()
+                app = GroupHelper(root, response)
+                try:
+                    self.assertEqual(app.enabled, set(app.fields))
+                    expected = ({key for key in app.fields if theme_for(key) != "haptics"}
+                                | {"room.health", "room.status"}) if saved is None else set(saved)
+                    self.assertEqual(app.shared_fields, expected)
+                    self.assertEqual(app.sharing_picker.selected, expected)
+                    for theme in app.tree.get_children():
+                        self.assertEqual(app.tree.item(theme, "image"), (str(app.checkbox_images[True]),))
+                    self.assertFalse(app.query.get())
+                    self.assertFalse(app.group.send.get())
+                finally:
+                    app.close()
+
     def test_setup_start_stop_dynamic_overlay_and_independent_monitors(self):
         import tkinter as tk
         from group_helper import GroupHelper

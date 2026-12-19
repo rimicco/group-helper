@@ -20,7 +20,7 @@ from checkbox_widgets import checkbox_image
 from telemetry_fields import THEMES, field_label, formatted, theme_for
 from version_check import APP_VERSION, check_releases
 from telemetry import (
-    ADDRESS, CHECK_SECONDS, MISSING, STALE_AFTER, VITAL_FIELDS, TelemetryCheck, TelemetryReader,
+    ADDRESS, CHECK_SECONDS, MISSING, STALE_AFTER, TelemetryCheck, TelemetryReader,
     FrameCache, catalog, field_value, probe_telemetry,
 )
 
@@ -66,7 +66,10 @@ class GroupHelper(ttk.Frame):
             self.remembered = bool(self.passphrase)
         except CredentialError:
             pass
-        self.shared_fields = set(self.preferences.get("shared_fields", ["room.health", "room.status"]))
+        shareable_fields = {key for path in catalog(response_type.DESCRIPTOR)
+                            if theme_for(key := ".".join(f.name for f in path)) != "haptics"}
+        shareable_fields |= {"room.health", "room.status"}
+        self.shared_fields = set(self.preferences.get("shared_fields", sorted(shareable_fields))) & shareable_fields
         self.frame_cache = FrameCache()
         self.release_results = Queue()
         self.release_url = ""
@@ -118,7 +121,7 @@ class GroupHelper(ttk.Frame):
         self.group = GroupRoom(tabs, self.overlays)
         sharing_tab = ttk.Frame(tabs, padding=12)
         ttk.Label(sharing_tab, text="Du bestimmst, welche deiner Daten andere erhalten. Abgewählte Felder werden nicht übertragen. Dein Raum-Anzeigename bleibt in der Teilnehmerliste sichtbar.", wraplength=900).pack(anchor="w", pady=(0, 8))
-        self.sharing_picker = FieldPicker(sharing_tab, [key for path in catalog(response_type.DESCRIPTOR) if theme_for(key := ".".join(f.name for f in path)) != "haptics"] + ["room.health", "room.status"], self.shared_fields, self.change_sharing)
+        self.sharing_picker = FieldPicker(sharing_tab, shareable_fields, self.shared_fields, self.change_sharing)
         self.sharing_picker.pack(fill="both", expand=True)
         tabs.add(self.group, text="Gruppenraum")
         tabs.add(self.overlays, text="Overlays")
@@ -157,22 +160,21 @@ class GroupHelper(ttk.Frame):
         self.release_button = ttk.Button(versionbar, text="Neue Version / Neuerungen öffnen", command=lambda: webbrowser.open(self.release_url))
         self.include_previews = tk.BooleanVar(master=self, value=self.preferences.get("include_previews", "-" in APP_VERSION) is True)
         ttk.Checkbutton(versionbar, text="Testversionen berücksichtigen (ab nächstem Start)", variable=self.include_previews, command=self.save_update_preference).pack(side="right")
-        self.after(500, self.check_version_once)
+        self.update_timer = self.after(500, self.check_version_once)
         self.timer = self.after(150, self.refresh)
 
     def build_tree(self):
         paths = list(catalog(self.response_type.DESCRIPTOR))
         for theme, title in THEMES.items():
             parent = "theme:" + theme
-            self.tree.insert("", "end", iid=parent, text=title, open=theme == "vitals", image=self.checkbox_images[False])
+            self.tree.insert("", "end", iid=parent, text=title, open=theme == "vitals", image=self.checkbox_images[True])
             for path in paths:
                 key = ".".join(field.name for field in path)
                 if theme_for(key) != theme: continue
                 self.fields[key] = path
-                checked = key in VITAL_FIELDS
-                if checked: self.enabled.add(key)
-                self.tree.insert(parent, "end", iid=key, text=field_label(key), image=self.checkbox_images[checked],
-                                 values=("Abfrage aus" if checked else "Aus",))
+                self.enabled.add(key)
+                self.tree.insert(parent, "end", iid=key, text=field_label(key), image=self.checkbox_images[True],
+                                 values=("Abfrage aus",))
 
     def change_sharing(self, keys):
         self.shared_fields = keys
@@ -403,6 +405,7 @@ class GroupHelper(ttk.Frame):
         with self.lock:
             self.query_enabled = False
         self.after_cancel(self.timer)
+        self.after_cancel(self.update_timer)
         if self.check_timer is not None:
             self.after_cancel(self.check_timer)
         if self.reader is not None:

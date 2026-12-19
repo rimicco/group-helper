@@ -95,3 +95,11 @@ Listenwerte werden bis zu viermal pro Sekunde aktualisiert. Unveränderte Zeilen
 Verschlüsselung bezeichnet den HTTPS-Transport zum Cloudflare-Endpunkt und den Cloudflare-Tunnel, nicht eine Ende-zu-Ende-Verschlüsselung der Raumteilnehmer. Transport, Einladungsprüfung, Freigabeprotokoll und DNS-Ausweichweg werden durch die Beschriftungsänderung nicht verändert.
 
 Prüfumfang vor Veröffentlichung: **31 Tests**, lokal mit X-Display **26 bestanden**, fünf Windows-Prüfungen plattformbedingt übersprungen. Visuelle Kontrolle der Raumseite, grünen Datenfreigabe und Kontrollansicht mit ausdrücklich simulierten Daten; Python-Kompilierung und `git diff --check`. Der Windows-Workflow führt alle 31 Tests sowie Paketierung, Prüfsummenprüfung und ClamAV-Prüfung aus. Der externe Tunnel-Smoke-Test ist weiterhin separat und nicht blockierend; ein automatisierter Spiel-Live-Test ist nicht möglich.
+
+## Ergänzung 0.2.0-preview.5 · Alle Felder vorausgewählt
+
+Im Tab **Telemetriefelder** sind beim Start alle 179 Schema-Pfade einschließlich ihrer Themenkästchen ausgewählt. Im Tab **Datenfreigabe** sind ohne gespeicherte Auswahl alle angebotenen Felder vorausgewählt, einschließlich der abgeleiteten HP-/Statusfelder. Die bislang nicht angebotenen Force-Feedback-Felder bleiben außerhalb der Freigabeauswahl; das Spiel liefert sie laut Dokumentation derzeit nicht.
+
+Eine ausdrücklich gespeicherte Freigabeauswahl hat Vorrang, auch eine vollständig leere Auswahl. Bereits abgewählte Informationen werden durch das Update nicht erneut freigegeben. Der lokale Abruf und das Senden starten weiterhin ausschließlich über **Telemetrie starten** und **Daten teilen**.
+
+Die Desktopprüfung deckt die vollständige Anfangsauswahl, die Themenkästchen sowie gespeicherte leere und eingeschränkte Freigaben ab. Sie prüft außerdem, dass vorausgewählte Felder weder Abruf noch Teilen automatisch einschalten. Die Testsuite umfasst jetzt **32 Tests**; lokal mit X-Display bestehen 27, fünf Windows-Prüfungen werden plattformbedingt übersprungen. Die geplante Versionsprüfung wird beim Schließen ebenfalls abgebrochen, damit auch ein sofortiges Beenden keine späteren Fenster-Callbacks hinterlässt.

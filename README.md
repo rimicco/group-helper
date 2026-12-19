@@ -2,7 +2,7 @@
 
 Star-Citizen-Gruppenhelfer mit thematischen Spiel-Overlays, einem Gefechtslagebild und einem separaten Technikmonitor. Jeder Teilnehmer entscheidet selbst, welche seiner Daten er mit dem Raum teilt. Zuschauer benötigen keinen laufenden Spielclient.
 
-Aktuelle Entwicklungsversion: **0.2.0-preview.4**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
+Aktuelle Entwicklungsversion: **0.2.0-preview.5**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
 
 ## Windows starten
 
@@ -37,7 +37,7 @@ Die Verbindung geht direkt an den lokalen gRPC-Dienst, standardmäßig **127.0.0
 
 ## Themen und Felder
 
-Der gemeinsame deutsche Katalog umfasst derzeit **179 Schema-Pfade**. Die Auswahl ist für lokale Auswertung, Freigabe und Ansichten getrennt. Ganze Themen sowie einzelne Felder können gewählt werden.
+Der gemeinsame deutsche Katalog umfasst derzeit **179 Schema-Pfade**. Die Auswahl ist für lokale Auswertung, Freigabe und Ansichten getrennt. Ganze Themen sowie einzelne Felder können gewählt werden. Im Tab **Telemetriefelder** sind beim Programmstart alle Felder ausgewählt; sie lassen sich für die laufende Sitzung abwählen. Der Abruf beginnt weiterhin erst mit **Telemetrie starten**.
 
 | Thema | Beispiele |
 | --- | --- |
@@ -60,7 +60,7 @@ Force Feedback ist im Schema definiert, wird laut offizieller Dokumentation derz
 
 1. Gastgeber: **Raum erstellen**. Nach erfolgreicher HTTPS-Prüfung den Code mit Präfix **NET.** kopieren. Eine separate Schaltfläche für lokale Räume gibt es nicht mehr.
 2. Mitspieler: Anzeigename und Raumcode eintragen und **Beitreten** wählen.
-3. Im Tab **Datenfreigabe** eigene Themen oder Felder mit den großen grünen Auswahlkästchen freigeben. Ein grüner Querstrich kennzeichnet eine teilweise gewählte Themengruppe. Neue Telemetriefelder sind zunächst nicht freigegeben; HP und Lebensstatus sind die bisherigen Voreinstellungen.
+3. Im Tab **Datenfreigabe** eigene Themen oder Felder mit den großen grünen Auswahlkästchen freigeben. Ohne gespeicherte Auswahl sind alle dort angebotenen Felder einschließlich HP und Lebensstatus ausgewählt. Eine bereits gespeicherte Auswahl bleibt erhalten, auch wenn sie leer ist. Ein grüner Querstrich kennzeichnet eine teilweise gewählte Themengruppe.
 4. Mit **Daten teilen** die ausgewählte Freigabe starten; mit **Teilen pausieren** vollständig pausieren, ohne die Feldauswahl zu verändern.
 5. Den Empfang unabhängig davon mit **Gruppendaten empfangen** beziehungsweise **Empfang pausieren** steuern. Lokaler Abruf, Senden und Empfangen bleiben getrennte Funktionen.
 
@@ -148,3 +148,5 @@ Umsetzung, Prüfumfang und Grenzen: [docs/IMPLEMENTATION-0.2.md](docs/IMPLEMENTA
 - **19.12.2026** · Vorschau 0.2.0-preview.3: Start-/Pause-Beschriftungen ohne schriftabhängige Symbole, damit die Bedienung auf Windows und Linux zuverlässig lesbar ist.
 
 - **19.12.2026** · Vorschau 0.2.0-preview.4: **Raum erstellen**, vereinfachter Einstieg und sichtbarer Hinweis auf den verschlüsselten Cloudflare-Tunnel. Overlays einschließlich Standardprofil dauerhaft entfernbar. Große grüne Auswahlkästchen für die Datenfreigabe und durchsuchbare Kontrollansicht aller Telemetriefelder im zweiten Monitor ergänzt.
+
+- **19.12.2026** · Vorschau 0.2.0-preview.5: Alle Telemetriefelder beim Start ausgewählt; ohne gespeicherte Freigabeauswahl auch sämtliche angebotenen Freigaben vorausgewählt. Gespeicherte Abwahlen bleiben erhalten. Abruf und Übertragung starten weiterhin über die jeweiligen Buttons.
