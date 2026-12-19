@@ -1,6 +1,6 @@
 """Group room controls and two independent desktop telemetry views."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import tkinter as tk
 from tkinter import ttk
 
@@ -25,6 +25,8 @@ class DisplayRow:
     name: str
     status: str
     health: float | None
+    own: bool = False
+    values: dict = field(default_factory=dict)
 
 
 class VitalBar(tk.Canvas):
@@ -52,61 +54,6 @@ class VitalBar(tk.Canvas):
                          font=self.font, fill=TEXT, anchor="e")
 
 
-class GroupDisplay(tk.Toplevel):
-    def __init__(self, parent):
-        super().__init__(parent, bg=SURFACE)
-        self.title("Telemetrie Helfer · Zweitmonitor")
-        self.geometry("800x530")
-        self.minsize(540, 260)
-        self.rows = {}
-        self.caption = tk.StringVar(master=self)
-        tk.Label(self, text="Gruppe", bg=SURFACE, fg=TEXT,
-                 font=("Segoe UI", 23, "bold")).pack(anchor="w", padx=12, pady=(10, 0))
-        tk.Label(self, textvariable=self.caption, bg=SURFACE, fg=MUTED,
-                 font=("Segoe UI", 11)).pack(anchor="w", padx=12, pady=(0, 8))
-
-        panel = tk.Frame(self, bg=SURFACE)
-        panel.pack(fill="both", expand=True, padx=12, pady=(0, 12))
-        self.canvas = tk.Canvas(panel, bg=SURFACE, highlightthickness=0)
-        scroll = ttk.Scrollbar(panel, orient="vertical", command=self.canvas.yview)
-        scroll.pack(side="right", fill="y")
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.canvas.configure(yscrollcommand=scroll.set)
-        self.body = tk.Frame(self.canvas, bg=SURFACE)
-        inner = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
-        self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(inner, width=event.width))
-        self.body.bind("<Configure>", lambda _event: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.bind("<MouseWheel>", self.scroll)
-        self.bind("<Button-4>", lambda _event: self.canvas.yview_scroll(-1, "units"))
-        self.bind("<Button-5>", lambda _event: self.canvas.yview_scroll(1, "units"))
-
-    def scroll(self, event):
-        if event.delta:
-            self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
-
-    def render(self, caption, rows):
-        self.caption.set(caption)
-        active = {row.id for row in rows}
-        for key in self.rows.keys() - active:
-            self.rows.pop(key)[0].destroy()
-        for row in rows:
-            if row.id not in self.rows:
-                self.rows[row.id] = self.make_row(row.name)
-            _, status, health = self.rows[row.id]
-            if status.cget("text") != row.status:
-                status.configure(text=row.status)
-            health.update_value(row.health)
-
-    def make_row(self, name):
-        card = tk.Frame(self.body, bg=CARD, padx=15, pady=12)
-        card.pack(fill="x", pady=(0, 10))
-        tk.Label(card, text=name, bg=CARD, fg=TEXT, font=("Segoe UI", 16, "bold")).pack(anchor="w")
-        status = tk.Label(card, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 10))
-        status.pack(anchor="w")
-        health = VitalBar(card, "Gesundheit", HEALTH_COLOR, False)
-        health.pack(fill="x", pady=(8, 0))
-        return card, status, health
-
 
 def character_status(health, status):
     if status == "alive" and health == 0:
@@ -125,6 +72,7 @@ class GroupRoom(ttk.Frame):
         self.session = None
         self.host = False
         self.monitor = None
+        self.technical_monitor = None
         self.rows = []
         self.connected = False
 
@@ -172,6 +120,7 @@ class GroupRoom(ttk.Frame):
         self.compact_button.pack(side="left", padx=(0, 6))
         self.move_button.pack(side="left", padx=(0, 6))
         self.monitor_button.pack(side="left")
+        ttk.Button(views, text="Technikfenster", command=self.open_technical).pack(side="left", padx=6)
 
         roster = ttk.Frame(self)
         roster.pack(fill="both", expand=True)
@@ -246,11 +195,19 @@ class GroupRoom(ttk.Frame):
                 self.toggle_compact()
             return
         if self.monitor is None or not self.monitor.winfo_exists():
-            self.monitor = GroupDisplay(self)
+            from tactical_display import TacticalDisplay
+            self.monitor = TacticalDisplay(self)
             self.monitor.render(self.display_caption(), self.rows)
         else:
             self.monitor.deiconify()
         self.monitor.lift()
+
+    def open_technical(self):
+        from tactical_display import TacticalDisplay
+        if self.technical_monitor is None or not self.technical_monitor.winfo_exists():
+            self.technical_monitor = TacticalDisplay(self, technical=True)
+        self.technical_monitor.deiconify()
+        self.technical_monitor.lift()
 
     def toggle_compact(self):
         self.overlays.toggle(ROOM_OVERLAY)
@@ -265,12 +222,15 @@ class GroupRoom(ttk.Frame):
             return self.status.get()
         return f"{len(self.rows)} im Raum"
 
-    def refresh(self, health, life, local_query):
+    def refresh(self, health, life, local_query, values=None, shared_fields=None):
+        values = values or {}
+        self.local_values = values
         self.overlay_controls()
         if self.session is None:
+            self.render_rows([DisplayRow("local", "Du", character_status(health, life), health, True, values)])
             return
         send, receive = self.send.get(), self.receive.get()
-        self.session.update(send, receive, health, life)
+        self.session.update(send, receive, health, life, values, shared_fields)
         state = self.session.snapshot()
         if state.error:
             self.leave(state.error)
@@ -288,13 +248,13 @@ class GroupRoom(ttk.Frame):
         room_status = "Raum geöffnet" if self.host else "Raum verbunden"
         mode = "Internet über Cloudflare" if self.session.internet else "Lokal auf diesem PC"
         self.status.set(f"{room_status} · {len(state.members)} im Raum · {mode}")
-        self.render_rows([self.member_row(member, receive, health, life, local_query) for member in state.members])
+        self.render_rows([self.member_row(member, receive, health, life, local_query, values) for member in state.members])
 
     @staticmethod
-    def member_row(member, receive, health, life, local_query):
+    def member_row(member, receive, health, life, local_query, values=None):
         if member.own:
             status = character_status(health, life) if local_query else "Lokale Abfrage aus"
-            return DisplayRow(member.id, f"{member.name} (du)", status, health)
+            return DisplayRow(member.id, f"{member.name} (du)", status, health, True, values or {})
         if not receive:
             status = "Empfang aus"
         elif not member.online:
@@ -302,7 +262,7 @@ class GroupRoom(ttk.Frame):
         elif not member.sharing:
             status = "Teilt keine Telemetrie"
         else:
-            return DisplayRow(member.id, member.name, character_status(member.health, member.status), member.health)
+            return DisplayRow(member.id, member.name, character_status(member.health, member.status), member.health, False, member.telemetry)
         return DisplayRow(member.id, member.name, status, None)
 
     def render_rows(self, rows):
@@ -320,3 +280,6 @@ class GroupRoom(ttk.Frame):
                     self.tree.insert("", "end", iid=row.id, values=values)
         if self.monitor is not None and self.monitor.winfo_exists():
             self.monitor.render(self.display_caption(), rows)
+        if self.technical_monitor is not None and self.technical_monitor.winfo_exists():
+            self.technical_monitor.render(self.display_caption(), rows)
+

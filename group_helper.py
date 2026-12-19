@@ -1,6 +1,8 @@
 """Desktop window for individually selected Star Citizen telemetry fields."""
 
 import sys
+from queue import Queue, Empty
+import webbrowser
 from threading import Lock, Thread
 from time import monotonic
 import tkinter as tk
@@ -10,9 +12,15 @@ from game_session import TEST_CHANNELS
 from group_room import GroupRoom
 from overlays import OverlayManager, display_value
 from room import gauge_percent
+from credentials import CredentialStore, CredentialError
+from setup_dialog import SetupDialog
+from preferences import Preferences
+from field_picker import FieldPicker
+from telemetry_fields import THEMES, field_label, formatted, theme_for
+from version_check import APP_VERSION, check_releases
 from telemetry import (
     ADDRESS, CHECK_SECONDS, MISSING, STALE_AFTER, VITAL_FIELDS, TelemetryCheck, TelemetryReader,
-    catalog, enable_live_telemetry, field_value, port_error, probe_telemetry, telemetry_target,
+    FrameCache, catalog, field_value, probe_telemetry,
 )
 
 GROUP_NAMES = {
@@ -31,10 +39,7 @@ LIFE_EVENTS = {
     "GAME_EVENT_TYPE_ACTOR_DOWNED": "downed",
     "GAME_EVENT_TYPE_ACTOR_DEAD": "dead",
 }
-LIVE_START_NOTICE = (
-    "LIVE-Telemetrie ist für dein Windows-Konto eingerichtet. Falls Spiel oder RSI Launcher bereits laufen, "
-    "beende beide vollständig, auch den Launcher im Infobereich. Starte anschließend den Launcher und das Spiel."
-)
+
 
 
 def reported_life(events):
@@ -63,6 +68,21 @@ class GroupHelper(ttk.Frame):
         self.window = window
         self.response_type = response_type
         self.reader = None
+        self.preferences = Preferences()
+        self.credentials = CredentialStore()
+        self.passphrase = ""
+        self.remembered = False
+        self.setup_window = None
+        try:
+            self.passphrase = self.credentials.load() or ""
+            self.remembered = bool(self.passphrase)
+        except CredentialError:
+            pass
+        self.shared_fields = set(self.preferences.get("shared_fields", ["room.health", "room.status"]))
+        self.frame_cache = FrameCache()
+        self.release_results = Queue()
+        self.release_url = ""
+        self.update_started = False
         self.generation = 0
         self.lock = Lock()
         self.snapshot = {}
@@ -75,28 +95,31 @@ class GroupHelper(ttk.Frame):
         self.last_health = None
         self.check = None
         self.check_timer = None
-        self.live_setup_thread = None
-        self.live_setup_notice = ""
         self.fields = {}
         self.enabled = set()
 
-        window.title("Telemetrie Helfer · Star Citizen")
-        window.geometry("870x650")
+        window.title(f"Telemetrie Helfer {APP_VERSION} · Star Citizen")
+        window.geometry("1060x800")
         window.minsize(630, 475)
         window.protocol("WM_DELETE_WINDOW", self.close)
 
         ttk.Label(self, text="Verbindung", font=("Segoe UI", 18, "bold")).pack(anchor="w")
         self.query = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            self, text="Eigene Spieldaten lokal lesen",
-            variable=self.query, command=self.toggle_reader,
-        ).pack(anchor="w", pady=(8, 0))
+        startbar = ttk.Frame(self)
+        startbar.pack(fill="x", pady=(8, 4))
+        ttk.Style(self).configure("Start.TButton", font=("Segoe UI", 12, "bold"), padding=(14, 8))
+        self.start_button = ttk.Button(startbar, text="▶ Telemetrie starten", command=self.start_telemetry, style="Start.TButton")
+        self.start_button.pack(side="left", padx=(0, 7))
+        self.stop_button = ttk.Button(startbar, text="■ Telemetrie stoppen", command=self.stop_telemetry)
+        self.stop_button.pack(side="left", padx=(0, 7))
+        ttk.Button(startbar, text="Telemetrie einrichten …", command=self.open_setup).pack(side="left")
+        ttk.Label(self, text="Für eigene Spieldaten zuerst die Passphrase hinterlegen. Als Zuschauer kannst du direkt einem Gruppenraum beitreten.", wraplength=950).pack(anchor="w", pady=4)
         self.status = tk.StringVar()
         ttk.Label(self, textvariable=self.status, wraplength=530).pack(anchor="w", pady=(8, 4))
 
         actions = ttk.Frame(self)
         actions.pack(anchor="w", pady=(0, 6))
-        self.check_button = ttk.Button(actions, text="Telemetrie testen", command=self.start_check)
+        self.check_button = ttk.Button(actions, text="Telemetrie testen", command=self.request_check)
         self.check_button.pack(side="left")
         self.notice = tk.StringVar()
         ttk.Label(self, textvariable=self.notice, wraplength=530).pack(anchor="w", pady=(0, 6))
@@ -105,8 +128,13 @@ class GroupHelper(ttk.Frame):
         tabs.pack(fill="both", expand=True)
         self.overlays = OverlayManager(tabs)
         self.group = GroupRoom(tabs, self.overlays)
+        sharing_tab = ttk.Frame(tabs, padding=12)
+        ttk.Label(sharing_tab, text="Du bestimmst, welche deiner Daten andere erhalten. Abgewählte Felder werden nicht übertragen. Dein Raum-Anzeigename bleibt in der Teilnehmerliste sichtbar.", wraplength=900).pack(anchor="w", pady=(0, 8))
+        self.sharing_picker = FieldPicker(sharing_tab, [key for path in catalog(response_type.DESCRIPTOR) if theme_for(key := ".".join(f.name for f in path)) != "haptics"] + ["room.health", "room.status"], self.shared_fields, self.change_sharing)
+        self.sharing_picker.pack(fill="both", expand=True)
         tabs.add(self.group, text="Gruppenraum")
         tabs.add(self.overlays, text="Overlays")
+        tabs.add(sharing_tab, text="Datenfreigabe")
         telemetry_tab = ttk.Frame(tabs, padding=12)
         tabs.add(telemetry_tab, text="Telemetriefelder")
 
@@ -134,28 +162,75 @@ class GroupHelper(ttk.Frame):
         self.tree.bind("<Double-1>", self.inspect)
         self.build_tree()
         self.overlays.set_catalog(self.fields)
+        self.version_notice = tk.StringVar(master=self, value=f"Version {APP_VERSION} · Versionsprüfung …")
+        versionbar = ttk.Frame(self)
+        versionbar.pack(fill="x", pady=(8, 0))
+        ttk.Label(versionbar, textvariable=self.version_notice).pack(side="left")
+        self.release_button = ttk.Button(versionbar, text="Neue Version / Neuerungen öffnen", command=lambda: webbrowser.open(self.release_url))
+        self.include_previews = tk.BooleanVar(master=self, value=self.preferences.get("include_previews", "-" in APP_VERSION) is True)
+        ttk.Checkbutton(versionbar, text="Testversionen berücksichtigen (ab nächstem Start)", variable=self.include_previews, command=self.save_update_preference).pack(side="right")
+        self.after(500, self.check_version_once)
         self.timer = self.after(150, self.refresh)
 
     def build_tree(self):
-        open_groups = {"actor", "actor.vitals", "actor.vitals.health", "actor.vitals.oxygen"}
-        for path in catalog(self.response_type.DESCRIPTOR):
-            parent = ""
-            for field in path[:-1]:
-                key = f"{parent}.{field.name}" if parent else field.name
-                if not self.tree.exists(key):
-                    title = GROUP_NAMES.get(key, field.name)
-                    if field.is_repeated:
-                        title += " []"
-                    self.tree.insert(parent, "end", iid=key, text=title, open=key in open_groups)
-                parent = key
-            leaf = path[-1]
-            key = f"{parent}.{leaf.name}" if parent else leaf.name
-            self.fields[key] = path
-            checked = key in VITAL_FIELDS
-            if checked:
-                self.enabled.add(key)
-            self.tree.insert(parent, "end", iid=key, text=leaf.name, image=self.checkbox_images[checked],
-                             values=("Abfrage aus" if checked else "Aus",))
+        paths = list(catalog(self.response_type.DESCRIPTOR))
+        for theme, title in THEMES.items():
+            parent = "theme:" + theme
+            self.tree.insert("", "end", iid=parent, text=title, open=theme == "vitals", image=self.checkbox_images[False])
+            for path in paths:
+                key = ".".join(field.name for field in path)
+                if theme_for(key) != theme: continue
+                self.fields[key] = path
+                checked = key in VITAL_FIELDS
+                if checked: self.enabled.add(key)
+                self.tree.insert(parent, "end", iid=key, text=field_label(key), image=self.checkbox_images[checked],
+                                 values=("Abfrage aus" if checked else "Aus",))
+
+    def change_sharing(self, keys):
+        self.shared_fields = keys
+        try: self.preferences.set("shared_fields", sorted(keys))
+        except OSError: self.notice.set("Freigabe ist aktiv, konnte aber nicht dauerhaft gespeichert werden.")
+
+    def save_update_preference(self):
+        try: self.preferences.set("include_previews", self.include_previews.get())
+        except OSError: self.notice.set("Versionskanal konnte nicht gespeichert werden.")
+
+    def check_version_once(self):
+        if self.update_started: return
+        self.update_started = True
+        include = self.include_previews.get()
+        Thread(target=lambda: self.release_results.put(check_releases(include)), daemon=True).start()
+
+    def open_setup(self, after_setup=None):
+        if self.setup_window is not None and self.setup_window.winfo_exists():
+            self.setup_window.lift()
+            return
+        def apply(phrase, remember):
+            if remember: self.credentials.save(phrase)
+            elif self.remembered: self.credentials.delete()
+            was_reading = self.query.get()
+            if was_reading: self.stop_telemetry()
+            self.passphrase, self.remembered = phrase, remember
+            self.notice.set("Passphrase geschützt gespeichert." if remember else "Passphrase nur für diese Sitzung hinterlegt." if phrase else "Passphrase entfernt.")
+            if phrase and (was_reading or after_setup is not None):
+                self.after_idle(after_setup or self.start_telemetry)
+        self.setup_window = SetupDialog(self.window, self.passphrase, self.remembered, apply)
+
+    def start_telemetry(self):
+        if not self.passphrase:
+            self.open_setup(self.start_telemetry)
+            return
+        self.query.set(True)
+        self.toggle_reader()
+
+    def stop_telemetry(self):
+        self.query.set(False)
+        self.toggle_reader()
+
+    def request_check(self):
+        if not self.passphrase:
+            self.open_setup(self.start_check)
+        else: self.start_check()
 
     def toggle_click(self, event):
         if self.tree.identify_element(event.x, event.y).rsplit(".", 1)[-1] == "image":
@@ -173,6 +248,13 @@ class GroupHelper(ttk.Frame):
             messagebox.showinfo(field, self.tree.set(field, "value"), parent=self.window)
 
     def toggle_field(self, field):
+        if field.startswith("theme:"):
+            keys = self.tree.get_children(field)
+            remove = set(keys) <= self.enabled
+            for key in keys:
+                if (key in self.enabled) == remove: self.toggle_field(key)
+            self.tree.item(field, image=self.checkbox_images[not remove])
+            return
         if field not in self.fields:
             return
         with self.lock:
@@ -189,11 +271,10 @@ class GroupHelper(ttk.Frame):
         with self.lock:
             self.query_enabled = self.query.get()
             self.snapshot.clear()
+            self.frame_cache.clear()
             self.life = self.last_health = None
             self.last_frame_at = 0.0
         self.sync_reader()
-        if self.query_enabled and sys.platform == "win32":
-            self.setup_live_telemetry()
         self.render()
 
     def sync_reader(self):
@@ -204,6 +285,7 @@ class GroupHelper(ttk.Frame):
             self.generation += 1
             generation = self.generation
             self.snapshot.clear()
+            self.frame_cache.clear()
             self.connection = "Verbinde mit Star Citizen …" if reading_required else "Telemetrieabfrage deaktiviert"
         if not reading_required:
             self.reader.close()
@@ -236,14 +318,10 @@ class GroupHelper(ttk.Frame):
                     keys = self.enabled | self.overlay_fields
                     if self.room_needs_vitals:
                         keys.update(HEALTH_FIELDS)
-                    for key in keys:
-                        if key not in self.fields:
-                            continue
-                        value = field_value(frame, self.fields[key])
-                        if value is not MISSING:
-                            self.snapshot[key] = (now, value)
+                    self.frame_cache.update(frame, self.fields, keys, now)
+                    self.snapshot = self.frame_cache.values
 
-        self.reader = TelemetryReader(self.response_type, publish)
+        self.reader = TelemetryReader(self.response_type, publish, self.passphrase)
 
     def start_check(self):
         check = TelemetryCheck(self.fields)
@@ -273,32 +351,6 @@ class GroupHelper(ttk.Frame):
         self.check_button.state(["!disabled"])
         messagebox.showinfo("Telemetrietest", check.report(connection, target), parent=self.window)
 
-    def setup_live_telemetry(self):
-        if self.live_setup_thread is not None and self.live_setup_thread.is_alive():
-            return
-        with self.lock:
-            self.live_setup_notice = "LIVE-Einstellung wird geprüft …"
-
-        def setup():
-            message = ""
-            target = telemetry_target()
-            port_missing = port_error(target.port) is not None
-            with self.lock:
-                needs_setup = port_missing and self.query_enabled and self.connection != "Stream verbunden"
-            if needs_setup and target.game.channel not in TEST_CHANNELS:
-                try:
-                    enable_live_telemetry()
-                except OSError:
-                    message = ("Windows konnte die LIVE-Einstellung nicht speichern. "
-                               "Schalte die lokale Abfrage aus und wieder ein, um es erneut zu versuchen.")
-                else:
-                    message = LIVE_START_NOTICE
-            with self.lock:
-                self.live_setup_notice = message if self.connection != "Stream verbunden" else ""
-
-        self.live_setup_thread = Thread(target=setup, daemon=True)
-        self.live_setup_thread.start()
-
     def render(self):
         now = monotonic()
         with self.lock:
@@ -316,13 +368,16 @@ class GroupHelper(ttk.Frame):
                 if key in readings:
                     timestamp, value = readings[key]
                     if now - timestamp <= STALE_AFTER:
-                        output = display_value(value)
+                        output = formatted(key, value)
             if self.tree.set(key, "value") != output:
                 self.tree.set(key, "value", output)
 
     def overlay_values(self):
         now = monotonic()
         overlay_fields = self.overlays.active_game_fields()
+        if self.group.send.get(): overlay_fields |= self.shared_fields
+        for monitor in (self.group.monitor, self.group.technical_monitor):
+            if monitor is not None and monitor.winfo_exists(): overlay_fields |= monitor.selected
         with self.lock:
             self.room_needs_vitals = self.group.session is not None
             self.overlay_fields = overlay_fields
@@ -340,20 +395,20 @@ class GroupHelper(ttk.Frame):
     def refresh(self):
         self.render()
         values, health, life, local_query = self.overlay_values()
-        self.group.refresh(health, life, local_query)
+        self.group.refresh(health, life, local_query, values, self.shared_fields)
         self.overlays.render(values, self.group.rows)
-        with self.lock:
-            if self.connection == "Stream verbunden":
-                self.live_setup_notice = ""
-            notice = self.live_setup_notice if self.query_enabled else ""
-            if self.query_enabled and self.reader is not None and self.connection != "Stream verbunden":
-                channel = self.reader.target.game.channel
-                if channel in TEST_CHANNELS:
-                    notice = f"{channel} erkannt. Ob dieser Build Telemetrie liefert, siehst du im Telemetrietest."
-            if self.check is not None:
-                notice = f"Telemetrietest läuft ({CHECK_SECONDS} Sekunden) …"
-        if self.notice.get() != notice:
-            self.notice.set(notice)
+        self.start_button.state(["disabled" if self.query.get() else "!disabled"])
+        self.stop_button.state(["!disabled" if self.query.get() else "disabled"])
+        try:
+            release = self.release_results.get_nowait()
+            self.version_notice.set(release.message)
+            self.release_url = release.url
+            if release.url: self.release_button.pack(side="left", padx=8)
+        except Empty: pass
+        if self.check is not None:
+            self.notice.set(f"Telemetrietest läuft ({CHECK_SECONDS} Sekunden) …")
+        elif self.connection.startswith("Passphrase prüfen"):
+            self.notice.set("Bitte Telemetrie einrichten öffnen und die aktuelle Passphrase aus dem Spielmenü übernehmen.")
         self.timer = self.after(150, self.refresh)
 
     def close(self):
@@ -367,6 +422,7 @@ class GroupHelper(ttk.Frame):
         if self.group.session is not None:
             self.group.session.close(wait=True)
         self.overlays.close()
+        self.passphrase = ""
         self.window.destroy()
 
 
@@ -383,3 +439,4 @@ if __name__ == "__main__":
     else:
         GroupHelper(root, response_type)
         root.mainloop()
+

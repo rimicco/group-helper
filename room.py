@@ -1,6 +1,6 @@
 """Room membership and consent over loopback or the temporary HTTPS endpoint."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hmac import compare_digest
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,7 +23,30 @@ FRESH_FOR = 2.5
 LEAVE_AFTER = 14
 NAME_LENGTH = 24
 MAX_MEMBERS = 32
+MAX_TELEMETRY_BYTES = 48_000
+_ALLOWED_FIELDS = None
 LIFE_LABELS = {"alive": "Lebt", "downed": "Kampfunfähig", "dead": "Tot"}
+
+
+def allowed_fields():
+    global _ALLOWED_FIELDS
+    if _ALLOWED_FIELDS is None:
+        from telemetry import catalog, load_response_type
+        _ALLOWED_FIELDS = frozenset(".".join(f.name for f in path) for path in catalog(load_response_type().DESCRIPTOR))
+    return _ALLOWED_FIELDS
+
+
+def shared_values(values, permitted):
+    """Filter before upload and again on the host. Never forward a raw frame."""
+    if not isinstance(values, dict): return {}
+    permitted = set(permitted) & allowed_fields()
+    def valid(value):
+        if isinstance(value, bool) or value is None: return True
+        if type(value) in (int, float): return math.isfinite(value) and abs(value) <= 1e20
+        if isinstance(value, str): return len(value) <= 2048 and value.isprintable()
+        return isinstance(value, list) and len(value) <= 32 and all(not isinstance(v, (list, dict)) and valid(v) for v in value)
+    result = {key: value for key, value in values.items() if key in permitted and valid(value)}
+    return result if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) <= MAX_TELEMETRY_BYTES else {}
 
 
 def life_state(value):
@@ -92,6 +115,7 @@ class _Player:
     sharing: bool = False
     health: float | None = None
     status: str | None = None
+    telemetry: dict = field(default_factory=dict)
 
 
 class _Room:
@@ -121,8 +145,11 @@ class _Room:
                 raise RoomError("Unbekannte Raumanfrage.")
             player.seen = now
             player.sharing = body.get("send") is True
-            player.health = as_percent(body.get("health")) if player.sharing else None
-            player.status = life_state(body.get("status")) if player.sharing else None
+            permissions = body.get("shared_fields", ["room.health", "room.status"])
+            permissions = {key for key in permissions if isinstance(key, str)} if isinstance(permissions, list) else set()
+            player.health = as_percent(body.get("health")) if player.sharing and "room.health" in permissions else None
+            player.status = life_state(body.get("status")) if player.sharing and "room.status" in permissions else None
+            player.telemetry = shared_values(body.get("telemetry", {}), permissions) if player.sharing else {}
             return {"members": [
                 self._member_view(other, player, now, body.get("receive") is True)
                 for other in self.players.values()
@@ -148,6 +175,7 @@ class _Room:
             "id": other.id, "name": other.name, "own": other is player, "online": online,
             "sharing": other.sharing, "health": other.health if visible else None,
             "status": other.status if visible else None,
+            "telemetry": other.telemetry if visible else {},
         }
 
 
@@ -161,7 +189,7 @@ class _RoomHandler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 4096 or self.headers.get_content_type() != "application/json":
+            if not 0 < length <= 65536 or self.headers.get_content_type() != "application/json":
                 raise ValueError
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
@@ -215,8 +243,8 @@ def post_json(connection, path, body):
     try:
         connection.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
         response = connection.getresponse()
-        data = response.read(65537)
-        if response.status >= 500 or response.status == 429 or len(data) > 65536:
+        data = response.read(2_000_001)
+        if response.status >= 500 or response.status == 429 or len(data) > 2_000_000:
             raise RoomUnavailable(f"HTTP {response.status}")
         if not response.getheader("Content-Type", "").lower().startswith("application/json"):
             raise RoomUnavailable(f"HTTP {response.status} ohne Antwort des Raumdienstes")
@@ -248,9 +276,15 @@ class _RoomClient:
             self.connection.close()
             raise
 
-    def sync(self, send, receive, health, status):
-        return self._post("/sync", {"token": self.token, "send": send, "receive": receive,
-                                    "health": health, "status": status})
+    def sync(self, send, receive, health, status, telemetry=None, shared_fields=None):
+        body = {"token": self.token, "send": send, "receive": receive,
+                "health": health, "status": status}
+        if shared_fields is not None:
+            permitted = set(shared_fields) if send else set()
+            body.update(shared_fields=sorted(permitted), telemetry=shared_values(telemetry, permitted))
+            if "room.health" not in permitted: body["health"] = None
+            if "room.status" not in permitted: body["status"] = None
+        return self._post("/sync", body)
 
     def close(self):
         try:
@@ -294,11 +328,13 @@ class RoomMember:
     sharing: bool
     health: float | None
     status: str | None = None
+    telemetry: dict = field(default_factory=dict)
 
     @classmethod
     def from_wire(cls, entry):
         return cls(entry["id"], entry["name"], entry["own"], entry["online"],
-                   entry["sharing"], as_percent(entry["health"]), life_state(entry.get("status")))
+                    entry["sharing"], as_percent(entry["health"]), life_state(entry.get("status")),
+                    shared_values(entry.get("telemetry", {}), allowed_fields()))
 
 
 @dataclass(frozen=True)
@@ -320,13 +356,14 @@ class RoomSession:
         self.stop = Event()
         self.lock = Lock()
         self.state = RoomState()
-        self.options = (False, True, None, None, 0.0)
+        self.options = (False, True, None, None, 0.0, {}, None)
         self.worker = Thread(target=self._run, args=(name, code), daemon=True)
         self.worker.start()
 
-    def update(self, send, receive, health, status):
+    def update(self, send, receive, health, status, telemetry=None, shared_fields=None):
         with self.lock:
-            self.options = (send, receive, health, status, monotonic())
+            self.options = (send, receive, health, status, monotonic(), dict(telemetry or {}),
+                            None if shared_fields is None else frozenset(shared_fields))
 
     def snapshot(self):
         with self.lock:
@@ -368,11 +405,12 @@ class RoomSession:
                 if tunnel is not None and not tunnel.running():
                     raise TunnelError("Der Internet-Tunnel wurde beendet. Öffne einen neuen Internet-Raum.")
                 with self.lock:
-                    send, receive, health, status, updated = self.options
+                    send, receive, health, status, updated, telemetry, permissions = self.options
                 if not send or monotonic() - updated >= FRESH_FOR:
                     health = status = None
+                    telemetry = {}
                 try:
-                    response = client.sync(send, receive, health, status)
+                    response = client.sync(send, receive, health, status, telemetry, permissions)
                 except RoomUnavailable:
                     unavailable_since = unavailable_since or monotonic()
                     if host is not None or not self.internet or monotonic() - unavailable_since >= 6:
@@ -404,3 +442,4 @@ class RoomSession:
     def _publish(self, state):
         with self.lock:
             self.state = state
+

@@ -1,23 +1,19 @@
 """Overlay presets, field labels and per-user preferences."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import json
 import os
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 from uuid import uuid4
+from telemetry_fields import HUD_FIELDS, ROOM_FIELDS, field_label
 
 ROOM_OVERLAY = "room-group"
 COMPACT = "Kompakt"
 DETAIL = "Aufgeklappt"
 HIDDEN = "Aus"
 MODES = (COMPACT, DETAIL, HIDDEN)
-ROOM_FIELDS = {
-    "room.name": "Anzeigename",
-    "room.health": "Gesundheit (HP)",
-    "room.status": "Status",
-}
 OXYGEN = "local.oxygen_percent"
 OXYGEN_PATH = "actor.vitals.oxygen"
 PRESETS = {
@@ -42,28 +38,31 @@ PRESETS = {
     }),
     "Benutzerdefiniert": ("", {}),
 }
-FIELD_LABELS = {
-    **ROOM_FIELDS,
-    OXYGEN: "Sauerstoff (%)",
-    "vehicle.state.flight.instruments.speed": "Tempo",
-    "vehicle.state.flight.instruments.hydrogen_fuel": "Wasserstoff",
-    "vehicle.state.flight.instruments.boost.reserves": "Boost-Reserve",
-    "vehicle.state.flight.instruments.quantum_fuel": "Quantum-Treibstoff",
-    "vehicle.state.flight.instruments.altitude": "Flughöhe",
-    "vehicle.state.flight.state.gear": "Fahrwerk",
-    "vehicle.state.master_mode.mode": "Flugmodus",
-    "vehicle.state.flight.instruments.g_meter.current": "G-Last im Cockpit",
-    "actor.vitals.pressure": "Druck",
-    "actor.vitals.gravity": "Lokale Gravitation",
-    "actor.environment.external_temperature": "Außentemperatur",
-    "actor.environment.breathable_atmosphere": "Atembare Atmosphäre",
-    "actor.environment.ambient_radiation_rate": "Umgebungsstrahlung",
-}
-
-
-def field_label(key):
-    return FIELD_LABELS.get(key, " · ".join(key.split(".")[-2:]))
-
+PRESETS.update({
+    "Vitalwerte": ("Vitalwerte", {"room.name": COMPACT, "room.health": COMPACT, "room.status": COMPACT,
+        "actor.vitals.oxygen.current": DETAIL, "actor.vitals.oxygen.max": DETAIL, "actor.vitals.heart_rate": DETAIL}),
+    "Quantum-Reise": ("Quantum-Reise", {f"vehicle.state.quantum_travel.{key}": COMPACT for key in
+        ("state", "destination.display_name", "eta_seconds", "remaining_distance_m")}),
+    "Schilde und Warnungen": ("Schilde und Warnungen", {"vehicle.state.shields.level": COMPACT,
+        "vehicle.state.shields.faces": DETAIL, "vehicle.state.annunciators.misl": COMPACT, "vehicle.state.annunciators.hit": COMPACT}),
+    "Missionen": ("Missionen", {f"actor.state.tracked_contract.details.{key}": COMPACT for key in
+        ("title", "current_objective.text", "objectives_completed", "objectives_total")}),
+    "Aufenthaltsort und Rechtslage": ("Aufenthaltsort", {
+        "actor.state.location.hierarchy.display_name": COMPACT,
+        "actor.state.location.jurisdiction.display_name": DETAIL,
+        "actor.state.location.armistice_zone": DETAIL, "actor.state.crime_stat": COMPACT}),
+    "Flugassistenz": ("Flugassistenz", {
+        "vehicle.state.flight.settings.ifcs_coupled.active": COMPACT,
+        "vehicle.state.flight.settings.ifcs_g_safe.active": COMPACT,
+        "vehicle.state.flight.settings.ifcs_cruise_mode.active": DETAIL}),
+    "Waffen und Gegenmaßnahmen": ("Waffen", {
+        "weapons.preset_name": COMPACT, "weapons.weapons.name": DETAIL,
+        "weapons.weapons.ready_to_fire": COMPACT, "weapons.countermeasures.amount": COMPACT}),
+    "Spielereignisse": ("Ereignisse", {"events.events.type": COMPACT}),
+    "Schiff und Systeme": ("Schiff und Systeme", {
+        "vehicle.state.name": COMPACT, "vehicle.state.health": COMPACT,
+        "vehicle.state.power.engines": COMPACT, "vehicle.state.doors.lock_state": DETAIL}),
+})
 
 def game_fields(keys):
     paths = {key for key in keys if key not in ROOM_FIELDS and key != OXYGEN}
@@ -81,6 +80,8 @@ class OverlayProfile:
     border: bool = False
     opacity: int = 86
     position: tuple[int, int] | None = None
+    hide_own_hud: bool = True
+    hud_fields: list[str] = field(default_factory=lambda: sorted(HUD_FIELDS))
 
     @classmethod
     def from_preset(cls, preset, profile_id=None):
@@ -128,7 +129,10 @@ class OverlayStore:
         else:
             position = None
         fields = {key: mode for key, mode in modes.items() if mode in (COMPACT, DETAIL)}
-        return OverlayProfile(path.stem, preset, title[:80], fields, data.get("border") is True, opacity, position)
+        hud = data.get("hud_fields", sorted(HUD_FIELDS))
+        hud = [key for key in hud if isinstance(key, str)] if isinstance(hud, list) else sorted(HUD_FIELDS)
+        return OverlayProfile(path.stem, preset, title[:80], fields, data.get("border") is True, opacity, position,
+                              data.get("hide_own_hud", True) is True, hud)
 
     def save(self, profile):
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -144,3 +148,4 @@ class OverlayStore:
 
     def delete(self, profile_id):
         (self.directory / f"{profile_id}.json").unlink(missing_ok=True)
+

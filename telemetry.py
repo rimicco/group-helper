@@ -100,9 +100,10 @@ def scalar(value, field):
     return value
 
 
-def read_stream(channel, response_type):
+def read_stream(channel, response_type, passphrase=""):
     call = channel.unary_stream(METHOD, response_deserializer=response_type.FromString)
-    return call(b"", timeout=30)
+    metadata = (("authorization", f"Bearer {passphrase}"),) if passphrase else ()
+    return call(b"", timeout=30, metadata=metadata)
 
 
 def port_error(port=None):
@@ -306,15 +307,18 @@ def connection_status(error, port):
         return "Gegenstelle bietet den Star-Citizen-Telemetriestream nicht an"
     if code == grpc.StatusCode.DEADLINE_EXCEEDED:
         return "Noch keine Telemetrie-Frames empfangen"
+    if code == grpc.StatusCode.UNAUTHENTICATED:
+        return "Passphrase prüfen · im Spiel erneuert oder ungültig"
     return f"gRPC-Fehler ({code.name})"
 
 
 class TelemetryReader:
-    def __init__(self, response_type, publish):
+    def __init__(self, response_type, publish, passphrase=""):
         self.stop_event = Event()
         self.lock = Lock()
         self.channel = None
         self.target = TelemetryTarget(PORT)
+        self.passphrase = passphrase
         Thread(target=self._run, args=(response_type, publish), daemon=True).start()
 
     def close(self):
@@ -340,7 +344,7 @@ class TelemetryReader:
                     channel = self.channel
                 received_frame = False
                 try:
-                    for frame in read_stream(channel, response_type):
+                    for frame in read_stream(channel, response_type, self.passphrase):
                         received_frame = True
                         publish("Stream verbunden", frame)
                     if not self.stop_event.is_set():
@@ -351,6 +355,41 @@ class TelemetryReader:
                     if received_frame and error.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
                         continue
                     publish(connection_status(error, target.port), None)
+                    if error.code() == grpc.StatusCode.UNAUTHENTICATED:
+                        break  # Only an explicit restart with a corrected phrase may retry.
                 self.stop_event.wait(2)
         finally:
             self.close()
+
+
+class FrameCache:
+    """Current situation data plus mission details retained for one revision only."""
+    def __init__(self):
+        self.values = {}
+        self.contract_revision = None
+        self.sequence = None
+
+    def clear(self):
+        self.values.clear()
+        self.contract_revision = self.sequence = None
+
+    def update(self, frame, fields, keys, now):
+        if "header" in frame.DESCRIPTOR.fields_by_name and frame.HasField("header"):
+            sequence = frame.header.sequence
+            if sequence == self.sequence: return
+            if self.sequence is not None and sequence < self.sequence: self.clear()
+            self.sequence = sequence
+        prefix = "actor.state.tracked_contract"
+        revision_key = prefix + ".revision"
+        revision = field_value(frame, fields[revision_key]) if revision_key in fields else MISSING
+        if revision is MISSING or revision != self.contract_revision:
+            self.values = {k: v for k, v in self.values.items() if not k.startswith(prefix + ".details.")}
+        self.contract_revision = None if revision is MISSING else revision
+        for key in keys:
+            if key not in fields: continue
+            value = field_value(frame, fields[key])
+            if value is not MISSING: self.values[key] = (now, value)
+            elif key.startswith(prefix + ".details.") and revision is not MISSING and key in self.values:
+                self.values[key] = (now, self.values[key][1])
+            else: self.values.pop(key, None)
+

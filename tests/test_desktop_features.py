@@ -1,0 +1,79 @@
+"""Exercise the actual Tk windows under Windows or an available X display."""
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic, sleep
+import unittest
+from unittest.mock import patch
+
+
+@unittest.skipUnless(os.name == "nt" or os.environ.get("DISPLAY"), "Desktop-Anzeige benötigt")
+class DesktopFeaturesTest(unittest.TestCase):
+    def test_setup_start_stop_dynamic_overlay_and_independent_monitors(self):
+        import tkinter as tk
+        from group_helper import GroupHelper
+        from telemetry import load_response_type
+        response = load_response_type()
+        root = tk.Tk()
+        failures = []
+        root.report_callback_exception = lambda _a, value, _c: failures.append(value)
+        with TemporaryDirectory() as work, patch("overlay_settings.config_directory", return_value=Path(work)/"overlays"), patch(
+            "group_helper.CredentialStore"
+        ) as credentials, patch("group_helper.TelemetryReader") as reader, patch("group_helper.check_releases") as releases:
+            from version_check import ReleaseResult
+            releases.return_value = ReleaseResult("Test ohne Netz")
+            credentials.return_value.load.return_value = None
+            app = GroupHelper(root, response)
+            def pump(predicate):
+                until = monotonic() + 4
+                while monotonic() < until:
+                    root.update()
+                    if predicate(): return
+                    sleep(0.02)
+                self.fail("Desktopzustand nicht erreicht")
+            try:
+                app.start_telemetry()
+                self.assertFalse(app.query.get())
+                self.assertTrue(app.setup_window.winfo_exists())
+                app.setup_window.phrase.set("unit-test-only")
+                app.setup_window.submit()
+                pump(lambda: app.reader is not None)
+                self.assertEqual(reader.call_args.args[2], "unit-test-only")
+                credentials.return_value.save.assert_not_called()
+                app.group.open_display()
+                app.group.open_technical()
+                self.assertIsNot(app.group.monitor, app.group.technical_monitor)
+                self.assertTrue(all(k.startswith(("game.", "header.")) for k in app.group.technical_monitor.available))
+                self.assertFalse(any(k.startswith(("game.", "header.")) for k in app.group.monitor.available))
+                app.overlays.preset.set("Schiff und Systeme")
+                app.overlays.add()
+                app.overlays.toggle()
+                overlay = app.overlays.visible(app.overlays.selected)
+                overlay.profile.hide_own_hud = False
+                pump(lambda: "vehicle.state.name" in app.overlay_fields)
+                frame = response()
+                frame.actor.vitals.health.current = 80
+                frame.actor.vitals.health.max = 100
+                frame.vehicle.state.name = "Testschiff"
+                frame.vehicle.state.health = 0
+                frame.vehicle.state.power.engines = False
+                frame.game.debug.fps = 60
+                publish = reader.call_args.args[1]
+                publish("Stream verbunden", frame)
+                pump(lambda: overlay.winfo_ismapped())
+                self.assertTrue(any("0 %" in tile[2].cget("text") and "Nein" in tile[2].cget("text") for tile in overlay.summary.tiles.values()))
+                self.assertTrue(app.group.monitor.rows)
+                self.assertTrue(app.group.technical_monitor.rows)
+                app.stop_telemetry()
+                pump(lambda: not overlay.winfo_ismapped())
+                self.assertIs(app.overlays.visible(app.overlays.selected), overlay)
+                self.assertFalse(app.query.get())
+                self.assertFalse(failures)
+                app.check_version_once()
+                pump(lambda: releases.call_count == 1)
+                app.check_version_once()
+                self.assertEqual(releases.call_count, 1)
+            finally: app.close()
+
+
+if __name__ == "__main__": unittest.main()

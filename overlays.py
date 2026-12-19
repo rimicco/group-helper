@@ -11,6 +11,8 @@ from overlay_settings import (
 )
 from overlay_window import WINDOWS, move_window, point_on_screen, set_click_through
 from room import gauge_percent
+from telemetry_fields import THEMES, HUD_FIELDS, field_label, formatted, present, theme_for
+from field_picker import FieldPicker
 
 TRANSPARENCY_KEY = "#ff00ff"
 
@@ -102,7 +104,8 @@ class TelemetryOverlay(tk.Toplevel):
         self.moving = False
         self.drag_origin = None
         self.position = profile.position
-        self.width = 372
+        self.width = 330
+        self.user_visible = True
         self.frame = tk.Frame(self, bg=self.surface, highlightbackground=MUTED, highlightcolor=MUTED)
         self.frame.pack(fill="both", expand=True)
         header = tk.Frame(self.frame, bg=self.surface, width=self.width, height=30)
@@ -136,6 +139,7 @@ class TelemetryOverlay(tk.Toplevel):
         self.show()
 
     def show(self):
+        self.user_visible = True
         self.deiconify()
         self.lift()
         self.update_idletasks()
@@ -152,6 +156,7 @@ class TelemetryOverlay(tk.Toplevel):
         self.apply_pointer_mode()
 
     def hide(self):
+        self.user_visible = False
         self.position = (self.winfo_rootx(), self.winfo_rooty())
         self.set_moving(False)
         self.handle.withdraw()
@@ -241,36 +246,52 @@ class TelemetryOverlay(tk.Toplevel):
         fields = self.profile.fields
         compact = [key for key, mode in fields.items() if mode == COMPACT]
         detail_keys = [*compact, *(key for key, mode in fields.items() if mode == DETAIL)]
-        if compact:
+        summary = self.entries(compact, values, members, False, self.profile.hide_own_hud, self.profile.hud_fields)
+        details = self.entries(detail_keys, values, members, True, self.profile.hide_own_hud, self.profile.hud_fields)
+        if not summary and not details:
+            self.handle.withdraw()
+            self.withdraw()
+            return
+        if self.user_visible and not self.winfo_ismapped():
+            self.deiconify()
+            self.apply_pointer_mode()
+        if summary:
             if not self.summary.winfo_manager():
                 before = self.detail if self.detail.winfo_manager() else None
                 self.summary.pack(fill="x", padx=4, pady=(0, 3), before=before)
-            self.summary.render(self.entries(compact, values, members, False))
+            self.summary.render(summary)
         else:
+            self.summary.render([])
             self.summary.pack_forget()
         if self.expanded:
-            rows = self.entries(detail_keys, values, members, True)
-            self.detail.render(rows or [("empty", "Felder im Helfer auswählen", "", False, None)])
+            self.detail.render(details)
+        self.place_handle()
 
     @staticmethod
-    def entries(keys, values, members, details):
+    def entries(keys, values, members, details, hide_own_hud=True, hud_fields=HUD_FIELDS):
+        from group_room import DisplayRow
+        if not members:
+            members = [DisplayRow("local", "Du", "", None, True, values)]
         entries = []
-        selected = set(keys)
-        group = selected & ROOM_FIELDS.keys()
-        if group:
-            if not members:
-                entries.append(("room-empty", "Kein Gruppenraum", "", False, None))
-            for member in members:
+        group = set(keys) & ROOM_FIELDS.keys()
+        for member in members:
+            local = member.own
+            available = values if local else member.values
+            selected = [key for key in keys if not (local and hide_own_hud and key in hud_fields)]
+            room_selected = set(selected) & group
+            bar = "room.health" in room_selected and member.health is not None
+            status = member.status if "room.status" in room_selected else ""
+            if room_selected and (bar or status):
                 title = member.name if "room.name" in group else ""
-                status = member.status if "room.status" in group else ""
-                bar = "room.health" in group
                 entries.append(((member.id, bar), title, status, bar, member.health))
-        for key in keys:
-            if key not in ROOM_FIELDS:
-                text = display_value(values.get(key))
-                if not details and len(text) > 70:
-                    text = text[:69] + "…"
-                entries.append((key, field_label(key), text, False, None))
+            for theme, title in THEMES.items():
+                theme_keys = [key for key in selected if key not in ROOM_FIELDS and theme_for(key) == theme and present(available.get(key))]
+                if theme in ("technical", "haptics") or not theme_keys: continue
+                shown = theme_keys if details else theme_keys[:3]
+                text = "\n".join(f"{field_label(key)}: {formatted(key, available[key])}" for key in shown)
+                if len(shown) < len(theme_keys): text += f"\n+ {len(theme_keys) - len(shown)} weitere · aufklappen"
+                heading = f"{member.name} · {title}"
+                entries.append(((member.id, theme), heading, text, False, None))
         return entries
 
 
@@ -283,6 +304,7 @@ class OverlayManager(ttk.Frame):
         self.pending = {}
         self.schema_keys = set()
         self.loading = False
+        self.hide_hud = tk.BooleanVar(master=self, value=True)
         self.selected = ROOM_OVERLAY
 
         self.preset = tk.StringVar(master=self, value=next(iter(PRESETS)))
@@ -321,6 +343,8 @@ class OverlayManager(ttk.Frame):
         self.scale = ttk.Scale(appearance, from_=20, to=100, orient="horizontal", length=85, command=self.set_opacity)
         self.scale.grid(row=1, column=2)
         self.caption.trace_add("write", lambda *_: self.update_style())
+        ttk.Checkbutton(right, text="Eigene, bereits im Spiel-HUD sichtbare Werte ausblenden", variable=self.hide_hud, command=self.update_style).pack(anchor="w")
+        ttk.Button(right, text="Sichtbare eigene HUD-Werte festlegen", command=self.configure_hud).pack(anchor="w", pady=(2, 6))
 
         controls = ttk.Frame(right)
         controls.pack(fill="x", pady=(1, 7))
@@ -338,7 +362,9 @@ class OverlayManager(ttk.Frame):
         self.search.trace_add("write", lambda *_: self.list_fields())
         field_box = ttk.Frame(right)
         field_box.pack(fill="both", expand=True, pady=4)
-        self.fields = ttk.Treeview(field_box, show="headings", columns=("field", "mode"), selectmode="browse", height=6)
+        self.fields = ttk.Treeview(field_box, show="tree headings", columns=("field", "mode"), selectmode="browse", height=6)
+        self.fields.heading("#0", text="Thema")
+        self.fields.column("#0", width=140, minwidth=80)
         self.fields.heading("field", text="Telemetriefeld")
         self.fields.column("field", width=292, minwidth=125)
         self.fields.heading("mode", text="Sichtbar")
@@ -355,6 +381,17 @@ class OverlayManager(ttk.Frame):
 
         self.refresh_list()
         self.load_profile()
+
+    def configure_hud(self):
+        window = tk.Toplevel(self)
+        window.title("Eigene HUD-Anzeigen abgleichen")
+        window.geometry("640x620")
+        ttk.Label(window, text="Markiere die Werte, die dein Spiel-HUD bereits zeigt. Der Helfer erkennt den HUD-Inhalt nicht automatisch.", wraplength=590).pack(padx=12, pady=10)
+        profile = self.profiles[self.selected]
+        def changed(keys):
+            profile.hud_fields = sorted(keys)
+            self.queue_save(profile)
+        FieldPicker(window, self.schema_keys | set(ROOM_FIELDS) | {OXYGEN}, profile.hud_fields, changed).pack(fill="both", expand=True, padx=12, pady=10)
 
     def set_catalog(self, fields):
         self.schema_keys = set(fields)
@@ -380,6 +417,7 @@ class OverlayManager(ttk.Frame):
         profile = self.profiles[self.selected]
         self.caption.set(profile.title)
         self.border.set(profile.border)
+        self.hide_hud.set(profile.hide_own_hud)
         self.opacity.set(profile.opacity)
         self.scale.set(profile.opacity)
         self.opacity_label.set(f"Deckkraft {profile.opacity} %")
@@ -424,6 +462,7 @@ class OverlayManager(ttk.Frame):
         profile = self.profiles[self.selected]
         profile.title = self.caption.get()[:80]
         profile.border = self.border.get()
+        profile.hide_own_hud = self.hide_hud.get()
         profile.opacity = self.opacity.get()
         self.opacity_label.set(f"Deckkraft {profile.opacity} %")
         self.refresh_list()
@@ -438,10 +477,14 @@ class OverlayManager(ttk.Frame):
         self.fields.delete(*self.fields.get_children())
         keys = dict.fromkeys([*profile.fields, *ROOM_FIELDS, OXYGEN, *sorted(self.schema_keys)])
         token = self.search.get().casefold().strip()
-        for key in keys:
-            name = field_label(key)
-            if token in f"{name} {key}".casefold():
-                self.fields.insert("", "end", iid=key, values=(f"{name} · {key}", profile.fields.get(key, HIDDEN)))
+        for theme, title in THEMES.items():
+            matching = [key for key in keys if theme_for(key) == theme and theme not in ("technical", "haptics")
+                        and token in f"{field_label(key)} {title} {key}".casefold()]
+            if not matching: continue
+            parent = "theme:" + theme
+            self.fields.insert("", "end", iid=parent, text=title, open=True)
+            for key in matching:
+                self.fields.insert(parent, "end", iid=key, values=(field_label(key), profile.fields.get(key, HIDDEN)))
         if previous and self.fields.exists(previous[0]):
             self.fields.selection_set(previous[0])
             self.fields.see(previous[0])
@@ -459,16 +502,16 @@ class OverlayManager(ttk.Frame):
             return
         profile = self.profiles[self.selected]
         field = selected[0]
-        if mode == HIDDEN:
-            profile.fields.pop(field, None)
-        else:
-            profile.fields[field] = mode
-        self.fields.set(field, "mode", mode)
+        keys = self.fields.get_children(field) if field.startswith("theme:") else [field]
+        for key in keys:
+            if mode == HIDDEN: profile.fields.pop(key, None)
+            else: profile.fields[key] = mode
+            self.fields.set(key, "mode", mode)
         self.queue_save(profile)
 
     def visible(self, profile_id):
         window = self.windows.get(profile_id)
-        if window is not None and window.state() != "withdrawn":
+        if window is not None and window.user_visible:
             return window
         return None
 
@@ -531,3 +574,4 @@ class OverlayManager(ttk.Frame):
         for key, task in list(self.pending.items()):
             self.after_cancel(task)
             self.save(key)
+

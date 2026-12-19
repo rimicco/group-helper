@@ -6,7 +6,7 @@ on:
       tag:
         description: Tag for the private Windows test release
         type: string
-        default: v0.1.0-preview.4
+        default: v0.2.0-preview.1
   push:
     branches: [main]
     paths:
@@ -43,7 +43,7 @@ jobs:
         env:
           PYTHONPATH: "."
         run: python tests/smoke_internet_room.py --simulate-dns-failure
-      - run: python -m PyInstaller --noconfirm --onedir --windowed --name "Telemetrie Helfer" --add-data "telemetry-schema.b64:." group_helper.py
+      - run: python -m PyInstaller --noconfirm --onedir --windowed --name "Telemetrie Helfer" --add-data "telemetry-schema.b64:." --add-data "windows_ocr.ps1:." --collect-submodules keyring.backends group_helper.py
       - name: Archive the portable Windows folder and record its hash
         shell: pwsh
         run: |
@@ -99,7 +99,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || 'v0.1.0-preview.4' }}
+          RELEASE_TAG: ${{ inputs.tag || 'v0.2.0-preview.1' }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]; then
             echo "Invalid preview tag" >&2
@@ -118,13 +118,17 @@ jobs:
             sha256sum --check SHA256SUMS.txt
           )
           cat > notes.md <<EOF
-          Portable Windows-Testversion für Star Citizen. Lade unter **Assets** die Windows-ZIP herunter, entpacke den gesamten Ordner und starte **Telemetrie Helfer.exe**.
+          Telemetrie Helfer 0.2: thematische Gruppen-Overlays, Gefechtslagebild und separates Technikfenster.
 
-          Der Telemetrietest zeigt den erkannten Spielkanal, den Dienststart aus der Game.log und mögliche Windows-Portprobleme an. Den vom Spiel protokollierten lokalen Telemetrie-Port verwendet der Helfer automatisch.
+          Lade die Windows-ZIP unter **Assets**, entpacke den gesamten Ordner und starte **Telemetrie Helfer.exe**.
 
-          **Eigene Spieldaten lokal lesen** richtet die LIVE-Telemetrie unter Windows ein, wenn der lokale Port nicht erreichbar ist. Falls Spiel oder RSI Launcher schon offen waren, beide vollständig schließen und neu starten. Der Helfer verbindet sich automatisch, sobald der Spielclient Daten liefert.
+          **Einrichtung:** Im Spiel Options → Comms, FOIP, VR & Head Tracking → Game Telemetry auf Yes setzen. Für Leistungsdaten zusätzlich Game Telemetry Debug Info aktivieren. Die dort angezeigte Passphrase im Helfer über **Telemetrie einrichten** hinterlegen und **Telemetrie starten** wählen. Screenshots werden lokal erkannt; die Passphrase lässt sich nur für die Sitzung oder im geschützten Windows-Speicher hinterlegen.
 
-          Der Helfer fragt bei einem DNS-Fehler den temporären Tunnelnamen zusätzlich über Cloudflare per HTTPS ab. Der Beitritt wird bei einem vorübergehenden DNS-Fehler erneut versucht. Der Windows-Test prüft Raumöffnung und Beitritt mit einem simulierten DNS-Ausfall. Die SHA-256-Prüfsumme steht in **SHA256SUMS.txt**.
+          **Datenfreigabe:** Jeder Teilnehmer wählt einzelne Felder oder Themen. Im Spiel werden fehlende Angaben ausgeblendet. Für den zweiten Monitor stehen ein Gefechtslagebild und ein getrenntes Technikfenster bereit. Eigene HUD-Werte werden anhand einer anpassbaren Auswahl ausgelassen.
+
+          Die Versionsprüfung kann bei diesem privaten Repository keine öffentlichen Release-Metadaten abrufen. Repository-Sichtbarkeit und Projektlizenz sind unverändert.
+
+          Prüfsumme: **SHA256SUMS.txt**. Details, Grenzen und Prüfungen: README und docs/IMPLEMENTATION-0.2.md im Repository.
 
           Quellstand $GITHUB_SHA
           EOF
@@ -132,3 +136,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "Telemetrie Helfer $RELEASE_TAG" --notes-file notes.md
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'
+

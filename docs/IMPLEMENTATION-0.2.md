@@ -1,0 +1,53 @@
+# Umsetzung 0.2.0-preview.1
+
+Stand: 19.12.2026. Grundlage: GitHub-Stand `472779e184cb5048d96c01326849210f9277d9c7`.
+
+## Auftragsumfang und Nachweis
+
+| Anforderung | Umsetzung | Prüfung |
+| --- | --- | --- |
+| Klare Startbuttons | Einrichtung, Start, Stopp; Raumzugang ohne lokalen Abruf | Desktop-Integrationstest |
+| Spielmenü und Passphrase | Geführte Einrichtung, Bearer-Metadaten an den lokalen gRPC-Dienst | Metadatenprüfung und Einrichtungstest |
+| Optionale Screenshotübernahme | Zwischenablage/Datei, lokale OCR, prüfbarer Kandidat, temporäre Bilder | Erkennung und Dateibereinigung automatisiert geprüft |
+| Optional merken | Betriebssystem-Schlüsselbund; Sitzung ohne Speicherung; Löschen/Ändern | Schlüsselbundadapter mit Test-Backend; kein Klartext-Fallback |
+| Deutsche Themen und Felder | Gemeinsamer Katalog für 179 Pfade, Gruppen-/Einzelauswahl | Vollständigkeitsprüfung für sämtliche Pfade |
+| Granulare Freigabe | Feldmaske vor dem Senden und im Raumdienst; vollständiger Ersatz des vorherigen Datensatzes | Sperre nicht freigegebener Felder, Widerruf, unbekannte Felder |
+| Kompakte Overlays je Spieler | Nur vorhandene Werte; leere Overlays temporär unsichtbar; Details aufklappbar | Mehrspieler-/Nullwertprüfung und echter Tk-Fenstertest |
+| Eigene HUD-Werte auslassen | Einstellbare Liste bereits sichtbarer Werte je Overlay | Eigene Werte ausgeblendet, fremde Werte erhalten |
+| Gefechtslagebild | Responsive Sci-Fi-Karten, persönliche Themen-/Feldauswahl | Desktop-Integration und visuelle Kontrolle mit simulierten Testdaten |
+| Separater Technikmonitor | Eigenes Fenster, ausschließlich Sitzungs-/Leistungs-/Netzwerkdaten | Getrennte Fenster und disjunkte Feldkataloge geprüft |
+| Missionsdetails behalten | Revisionsbezogener Cache; Ende/Revision/Kontextwechsel invalidieren | Lange unveränderte Revision und Wegfall geprüft |
+| Einmalige Versionsprüfung | Asynchron, stabile/Preview-Versionen numerisch, Link auf Release, keine Installation | Versionsvergleich, Fehlerfall, genau ein Startabruf |
+| GitHub-Dokumentation | README, dieses Dokument, vollständige Feldzuordnung | Links und Quellpfade im Repository |
+
+## Kompatibilität und Datenfreigabe
+
+Die bisherige HP-/Status-Übertragung bleibt für ältere Clients kompatibel. Neue Clients senden die Feldmaske ausdrücklich mit. Für weitere Daten benötigen Sender und Empfänger diese Version. Das Legacy-Testprotokoll ohne Maske überträgt weiterhin nur HP/Status; unbekannte zusätzliche Werte werden nicht freigegeben.
+
+Die Freigabe kann bereits übermittelte und von anderen Personen zuvor gespeicherte Informationen nicht nachträglich zurückholen. Sie beendet die weitere Übertragung und entfernt den Wert beim nächsten Sync aus dem aktuellen Raumzustand und den Anzeigen. Der Raum-Anzeigename bleibt sichtbare Teilnehmerinformation.
+
+## Konkrete Grenzen
+
+- Ein Live-Test gegen einen laufenden Star-Citizen-Client konnte in dieser Entwicklungsumgebung nicht stattfinden. Die Authentifizierungsanbindung folgt der offiziellen API-Dokumentation. Lieferumfang und Einheiten sind weiterhin je Spielbuild zu prüfen.
+- Die Windows-spezifischen Fensterfunktionen und Paketierung werden im Windows-Workflow geprüft. Die lokale Desktopprüfung verwendet einen X-Display; sie ersetzt keine Prüfung über dem laufenden Spiel.
+- Windows-OCR benötigt das lokale Windows-OCR-Sprachpaket. Linux benötigt optional Tesseract. OCR ist fehlertolerante Texteingabe: der Nutzer muss den Kandidaten vor Übernahme kontrollieren.
+- Die HUD-Sichtbarkeit wird nicht automatisch aus dem Spielbild ermittelt. Die markierte eigene HUD-Auswahl ist die Grundlage für die Unterdrückung doppelter Angaben.
+- Das private GitHub-Repository liefert dem anonymen Versionsabruf keine öffentlichen Release-Metadaten. Die Prüfung meldet dies und blockiert die Anwendung nicht. Zugangstoken werden nicht im Client hinterlegt.
+- Force Feedback wird laut offizieller Dokumentation derzeit nicht geliefert. Es bleibt im Rohkatalog kenntlich, ohne reguläres Overlay oder Freigabeangebot.
+- Automatisches Installieren von Updates, öffentliche Umstellung und Projektlizenz sind nicht Teil dieses Auftrags.
+
+## Prüfungen
+
+`python -m unittest discover -s tests -v`
+
+Lokal mit X-Display: 25 Tests, 20 erfolgreich, fünf Windows-spezifische Tests plattformbedingt übersprungen. Die Tests verwenden kontrollierte Messwerte und lokale Testserver; sie enthalten keine echten Nutzer-Passphrasen.
+
+Zusätzlich: echte lokale Tesseract-Erkennung eines Testbildes, Python-Kompilierung, `git diff --check`, visuelle Kontrolle des Gefechtslagebilds. Der private Windows-Release führt dieselben Tests unter Windows aus und verpackt die OCR-Datei, Schlüsselbund-Backends und Fremdlizenzen. Der vorhandene Prüfsummen- und ClamAV-Schritt bleibt erhalten. Der externe Tunnel-Smoke-Test ist weiterhin sichtbar und darf bei einer nicht verfügbaren externen Verbindung fehlschlagen, ohne lokale Tests als fehlgeschlagen auszugeben.
+
+## Quellen
+
+- [Offizielle Telemetrie-Dokumentation](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/)
+- [Offizielle API-Referenz](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/)
+- [Microsoft: lokale Windows-OCR](https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrengine)
+- [Keyring: Betriebssystem-Passwortspeicher](https://keyring.readthedocs.io/en/stable/)
+- [GitHub: Releases](https://docs.github.com/en/rest/releases/releases)

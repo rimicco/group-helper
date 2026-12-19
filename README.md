@@ -1,80 +1,118 @@
 # Telemetrie Helfer
 
-Portabler Gruppenhelfer für Star Citizen. Der Gruppenraum verteilt HP und Lebensstatus zwischen Helferfenstern auf demselben PC oder über einen temporären HTTPS-Tunnel. Jeder sendende Mitspieler soll seine eigenen Werte per Helfer teilen können. Zuschauer sollen dem Raum auch ohne laufendes Spiel beitreten können.
+Star-Citizen-Gruppenhelfer mit thematischen Spiel-Overlays, einem Gefechtslagebild und einem separaten Technikmonitor. Jeder Teilnehmer entscheidet selbst, welche seiner Daten er mit dem Raum teilt. Zuschauer benötigen keinen laufenden Spielclient.
 
-## Windows-Desktopclient
+Aktuelle Entwicklungsversion: **0.2.0-preview.1**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
 
-1. Bei GitHub mit einem Konto anmelden, das Zugriff auf das private Repository hat. Die aktuelle Testversion steht unter [Releases](https://github.com/rimicco/group-helper/releases).
-2. Unter **Assets** die **telemetrie-helfer-windows-x64.zip** herunterladen und vollständig entpacken. Die SHA-256-Prüfsumme steht in **SHA256SUMS.txt**.
-3. Im entpackten Ordner **Telemetrie Helfer.exe** starten und **Eigene Spieldaten lokal lesen** anhaken.
+## Windows starten
 
-Der Desktopclient nutzt den lokalen gRPC-Telemetriestream standardmäßig auf `127.0.0.1:2942`. Der Telemetriebaum enthält 179 Einzelpfade aus dem beigefügten Schema in acht aufklappbaren Gruppen. Aktiviere jedes Feld per Klick auf das Kästchen neben dem Feldnamen oder mit der Leertaste. Gesundheit und Sauerstoff sind mit ihren Rohwerten für Ist und Maximum vorausgewählt. Wiederholte Werte werden als Listen angezeigt. Doppelklick auf einen Wert öffnet die vollständige Anzeige.
+1. Unter [Releases](https://github.com/rimicco/group-helper/releases) die aktuelle **telemetrie-helfer-windows-x64.zip** herunterladen. Zugriff auf das private Repository ist erforderlich.
+2. Den vollständigen Ordner entpacken und **Telemetrie Helfer.exe** starten. Die Prüfsumme steht in **SHA256SUMS.txt**.
+3. **Telemetrie einrichten …** öffnen. Eigene Daten werden erst mit **Telemetrie starten** gelesen; **Telemetrie stoppen** beendet den Abruf.
+4. Wer nur Gruppenwerte ansehen möchte, kann direkt im Tab **Gruppenraum** beitreten.
 
-Die Haken steuern die lokale Auswertung. Der Spielclient liefert weiter einen gemeinsamen Stream. Aktivierte Felder zeigen ohne frische Werte **Keine aktuellen Daten**. Bei vorhandener übergeordneter Nachricht behandelt die App implizite Protobuf-Standardwerte wie 0 und false nach dem Schema. Die Anzahl und Auswahl der tatsächlich gelieferten Felder hängt vom Spielbuild und der Spielsituation ab.
+## Star Citizen einrichten
 
-Im Tab **Telemetriefelder** findest du die Rohdaten zum Prüfen. Das gebündelte Schema stammt aus [SC Telemetry Deck](https://github.com/Sokren/sc-telemetry-deck/blob/main/schema/sc_extrait.desc) (Git-Blob `b0e9407b00cf4b6dfbe858c975fa71afd210c21e`, [MPL 2.0](telemetry-schema.LICENSE)). Ein kompatibles binäres Descriptor-Set kann als `telemetry-schema.desc` neben der EXE oder der Python-Datei abgelegt werden.
+Im Spiel **Options → Comms, FOIP, VR & Head Tracking** öffnen:
 
-### Internet-Raum öffnen
+| Einstellung | Wert |
+| --- | --- |
+| Game Telemetry | Yes: erforderlich für eigene Daten |
+| Game Telemetry Debug Info | Yes: für Sitzungs-, Leistungs-, Netzwerk- und Serverdaten |
+| Game Telemetry Actions | Für diesen ausschließlich lesenden Helfer nicht erforderlich |
 
-1. Auf beiden PCs die aktuelle Windows-ZIP vollständig entpacken und **Telemetrie Helfer.exe** starten. Die mitgelieferte `cloudflared.exe` liegt für den Gastgeber im selben Ordner.
-2. Der Gastgeber wählt im Gruppenraum **Internet-Raum öffnen** und wartet auf den Code mit Präfix `NET.`. Der Helfer prüft die HTTPS-Erreichbarkeit, bevor er den Code zeigt.
-3. Den Code kopieren und an den Mitspieler weitergeben. Der Mitspieler trägt seinen Anzeigenamen und den Code im Gruppenraum ein und klickt **Beitreten**.
-4. Wer seine Daten teilen möchte, aktiviert **Eigene Spieldaten lokal lesen** und **Eigene Telemetrie senden**.
+Die **Game Telemetry Passphrase** aus demselben Menü in den Helfer übernehmen. Nach **Regenerate** muss die neue Passphrase im Helfer hinterlegt und der Abruf neu gestartet werden. Ein ungültiger Schlüssel wird nicht in einer Wiederholungsschleife ausprobiert.
 
-Der Internet-Raum verwendet einen temporären [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). Der Raumdienst läuft beim Gastgeber und ist über HTTPS erreichbar. Der Code enthält die Tunnel-Kennung und einen zufälligen Raumschlüssel. Gib ihn nur an die eingeladenen Mitspieler weiter. Mit **Raum verlassen** oder beim Schließen des Gastgeberfensters endet der Internet-Raum. Beim nächsten Öffnen wird ein neuer Code erzeugt. Falls das System-DNS den temporären Tunnelnamen nicht auflösen kann, fragt der Helfer diesen Namen zusätzlich bei Cloudflare über HTTPS ab. Diese DNS-Abfrage enthält als Raumbezug ausschließlich den temporären Tunnelnamen. Beim Beitreten versucht der Helfer die Verbindung nach einem DNS-Fehler erneut. Quick Tunnels sind für Tests gedacht und haben keine Verfügbarkeitsgarantie.
+Die Verbindung geht direkt an den lokalen gRPC-Dienst, standardmäßig **127.0.0.1:2942**. Ein vom Spiel in `Game.log` protokollierter abweichender Loopback-Port wird berücksichtigt. Die Einrichtung ändert keine Spiel- oder Windows-Registrierungseinstellungen automatisch.
 
-### Gruppenraum auf einem PC testen
+## Passphrase und Screenshot
 
-Für zwei Instanzen auf demselben PC wählt der Gastgeber **Lokal öffnen**. Der Code aus diesem Modus gilt auf diesem Rechner. Über **Gruppenoverlay einblenden** und **Ansicht für zweiten Monitor** lassen sich beide Gruppenanzeigen öffnen.
+- Manuell eingeben oder Text einfügen.
+- Optional **Screenshot einfügen (Strg+V)** oder **Bilddatei auswählen** verwenden. Das erkannte Ergebnis vor **Übernehmen** prüfen und bei Bedarf korrigieren.
+- Windows verwendet seine lokale OCR-Funktion und benötigt ein installiertes OCR-Sprachpaket. Linux verwendet optional ein lokal installiertes **Tesseract**. Es gibt keinen Upload zu einem OCR-Dienst.
+- Bilder werden ausschließlich in einem temporären Verzeichnis verarbeitet und auch bei Erkennungsfehlern entfernt. Eine vom Nutzer ausgewählte ursprüngliche Bilddatei bleibt unverändert.
+- **Nur für diese Sitzung** verlangt nach jedem Programmstart eine erneute Eingabe. **Auf diesem PC geschützt merken** nutzt den Betriebssystem-Passwortspeicher (Windows Credential Locker, macOS Keychain oder unterstützter Linux-Desktop-Schlüsselbund).
+- Ohne sicheren Schlüsselbund bleibt die Sitzungseingabe möglich. Es gibt keinen Klartext-Dateispeicher als Ersatz.
+- Gespeicherte Passphrasen können im Einrichtungsdialog geändert oder gelöscht werden. Sie gehören niemals zum Raumprotokoll.
 
-Der Sendehaken gibt HP und den vom Spiel gemeldeten Lebensstatus frei. Bei 0 HP ohne eindeutige Meldung steht **Zustand unklar**. Sauerstoff ist in eigenen Overlays und im Selbsttest verfügbar.
+## Themen und Felder
 
-### Overlays einrichten
+Der gemeinsame deutsche Katalog umfasst derzeit **179 Schema-Pfade**. Die Auswahl ist für lokale Auswertung, Freigabe und Ansichten getrennt. Ganze Themen sowie einzelne Felder können gewählt werden.
 
-Im Tab **Overlays** über **+ Overlay** eine Vorlage hinzufügen. **Raum, Gruppeninfo Overlay** ist bereits angelegt. Weitere Vorlagen sind **Schiffswerte**, **Umgebung** und **Benutzerdefiniert**.
+| Thema | Beispiele |
+| --- | --- |
+| Spieler und Vitalwerte | Gesundheit, Blutsauerstoff, Versorgung, Herzfrequenz, Crewrolle |
+| Umgebung | Temperatur, Gravitation, Druck, Strahlung |
+| Aufenthaltsort und Rechtslage | Ortshierarchie, Jurisdiktion, CrimeStat |
+| Missionen und Aufträge | Verfolgter Auftrag, Zieltext, Fortschritt, Zeitlimit |
+| Schiff und Systeme | Fahrzeugname, Zustand, Stromversorgung, Türen |
+| Fluginstrumente und Treibstoff | Geschwindigkeit, Höhe, Treibstoff, Boost |
+| Flugassistenz und Cockpitanzeigen | G-Safe, IFCS, HUD-Optionen |
+| Quantum-Reise | Ziel, Zustand, Restzeit und Reststrecke |
+| Schilde und Warnungen | Schildstand, Schildflächen, Warnanzeigen |
+| Waffen und Gegenmaßnahmen | Waffengruppe, Feuerbereitschaft, Decoy/Noise |
+| Spielereignisse | Spawn, Tod, Kampfunfähigkeit, Sitzwechsel |
+| Sitzung, Leistung und Netzwerk | FPS, Framezeiten, VRAM, Verbindung, Server und Shard |
 
-1. Ein Overlay auswählen, eine optionale **Beschriftung** eingeben, **Rahmen** wählen und die Deckkraft einstellen.
-2. Ein Feld auswählen und auf **Kompakt**, **Aufgeklappt** oder **Aus** setzen. Kompakte Werte erscheinen auch im Detailbereich. Ein Doppelklick wechselt den Modus.
-3. **Einblenden** wählen. Mit **Overlay verschieben** die gewünschte Stelle anziehen und **Position bestätigen**. Der kleine Pfeil im Overlay klappt die scrollbaren Details auf oder zu. Im eingeklappten Overlay gehen Klicks außerhalb des Pfeils unter Windows an das Fenster darunter.
-4. Weitere Overlays auf dieselbe Weise einblenden. Vorlagen, Feldauswahl, Rahmen, Beschriftung, Deckkraft und bestätigte Position werden für das Benutzerkonto gespeichert.
+Force Feedback ist im Schema definiert, wird laut offizieller Dokumentation derzeit nicht geliefert und ist deshalb kein reguläres Overlay-/Freigabethema. Verfügbarkeit hängt vom Spielbuild, Fahrzeug und der Situation ab. Die Feldzahl beschreibt Definitionen und garantiert keine 179 Live-Werte. Die vollständige Zuordnung steht in [docs/FIELDS.md](docs/FIELDS.md).
 
-Für die Darstellung über Star Citizen den Fenstermodus oder randloses Vollbild verwenden. Ob Schiffsdaten, Umgebungswerte und Lebensereignisse geliefert werden, hängt vom Spielbuild und der Spielsituation ab.
+## Gruppenraum und Datenfreigabe
 
-### Telemetrie testen
+1. Gastgeber: **Internet-Raum öffnen**. Nach erfolgreicher HTTPS-Prüfung den Code mit Präfix **NET.** kopieren. Für zwei Instanzen auf demselben PC ist **Lokal öffnen** vorgesehen.
+2. Mitspieler: Anzeigename und Raumcode eintragen und **Beitreten** wählen.
+3. Im Tab **Datenfreigabe** eigene Themen oder Felder freigeben. Neue Telemetriefelder sind zunächst nicht freigegeben; HP und Lebensstatus sind die bisherigen Voreinstellungen.
+4. **Eigene Telemetrie senden** im Gruppenraum aktivieren. Lokaler Abruf und Senden sind getrennt. **Telemetrie der Gruppe empfangen** lässt sich unabhängig steuern.
 
-Bei laufendem Star Citizen im Helfer auf **Telemetrie testen** klicken. Nach fünf Sekunden zeigt der Bericht, ob der TCP-Port erreichbar war, wie viele gRPC-Frames angekommen sind und welche Werte Gesundheit und Sauerstoff geliefert haben. Hat sich ein Wert während der Messung geändert, steht das im Bericht. Gleichbleibende Werte sind gültige Messwerte. Unter Windows nennt der Bericht zusätzlich den erkannten Kanal des laufenden Spielclients, den Start des Dienstes laut `Game.log` und mögliche lokale Portprobleme.
+Der Sender filtert Werte vor der Übertragung, der Raumdienst prüft die Freigabe erneut. Bei einer Abwahl ersetzt der nächste Synchronisationszyklus den alten Datensatz; zurückgezogene Angaben bleiben nicht im Raumzustand. Die Aktualisierung erfolgt lokal etwa alle 0,4 s, bei entfernten Gästen etwa alle 0,65 s. Nicht freigegebene Felder werden nicht ausgeliefert. Der frei gewählte Raum-Anzeigename und die Teilnehmerliste bleiben für Raumteilnehmer sichtbar. Der separate Ingame-Spielerhandle ist ein freigebbares Telemetriefeld.
 
-Der Test verwendet eine bereits laufende Abfrage oder öffnet einen lokalen Stream für die Dauer der Messung. Er prüft Gesundheit und Sauerstoff unabhängig von der Auswahl im Telemetriebaum. Der Zustand der normalen Telemetrieabfrage bleibt erhalten.
+Die Raumverbindung verwendet einen temporären **Cloudflare Quick Tunnel** und HTTPS. Raumcodes nur mit eingeladenen Teilnehmern teilen. Beim Beenden des Gastgeberfensters endet der Raum. Der bisherige DNS-Ausweichweg und die Einladungsprüfung bleiben erhalten.
 
-Unter Windows erledigt **Eigene Spieldaten lokal lesen** die LIVE-Einrichtung. Falls der lokale Port momentan nicht erreichbar ist, speichert der Helfer `GRPC_CLIENT_SERVER_ENABLED=true` für dein Windows-Konto. Waren Spiel oder RSI Launcher schon geöffnet, schließe beide vollständig, auch den Launcher im Infobereich neben der Uhr, und starte sie neu. Der Helfer versucht die Verbindung automatisch erneut. Der Starthinweis verschwindet, sobald der Stream Daten liefert. Die Verfügbarkeit des lokalen Dienstes auf **5.0 PTU** hängt vom Spielbuild ab. Wenn der Spielstart einen anderen lokalen Port in `Game.log` meldet, übernimmt der Helfer ihn automatisch. Die Portvorgaben des Windows-Benutzerprofils dienen als Ausweichwert. [Community-Dokumentation zur Spieltelemetrie](https://github.com/Sokren/sc-telemetry-deck#1-enable-telemetry-in-star-citizen).
+## Spiel-Overlays
 
-Der Helfer verwendet für den lokalen Endpunkt eine direkte Verbindung ohne HTTP-Proxy.
+Im Tab **Overlays** eine thematische Vorlage oder ein benutzerdefiniertes Profil hinzufügen. Pro Feld oder Thema sind **Kompakt**, **Aufgeklappt** und **Aus** verfügbar. Beschriftung, Rahmen, Deckkraft und Position sind weiterhin konfigurierbar und werden pro Benutzer gespeichert.
 
-### Aus dem Quellcode starten
+- Eigene Werte und freigegebene Daten anderer Spieler werden pro Teilnehmer thematisch zugeordnet.
+- Fehlende Felder und leere Themen werden ohne Platzhalter ausgelassen. Ein vollständig leeres Overlay wird vorübergehend unsichtbar und kehrt zurück, sobald Daten vorliegen.
+- **0**, **0 %** und **false/Nein** bleiben gültige Werte. Fehlende HP erzeugen keinen leeren Gesundheitsbalken.
+- **Eigene, bereits im Spiel-HUD sichtbare Werte ausblenden** verhindert Doppelanzeigen. Unter **Sichtbare eigene HUD-Werte festlegen** die tatsächliche eigene HUD-Auswahl anpassen. Es gibt keine automatische Bilderkennung des Spiel-HUDs.
+- Technische Informationen werden im separaten Technikmonitor dargestellt und nicht in die Spiel-Overlays gemischt.
+- Für die Anzeige über Star Citizen Fenstermodus oder randloses Vollbild verwenden. Klickdurchleitung ist unter Windows vorgesehen; Verschieben und Details sind interaktiv.
 
-Mit Python 3.12 und Tkinter im Repository-Ordner ausführen.
+## Zweiter Monitor
+
+- **Ansicht für zweiten Monitor** öffnet das **Gefechtslagebild**: dunkle, responsive Sci-Fi-Spielerkarten mit Vital-, Schiffs-, Flug-, Quantum- und Missionsinformationen.
+- **Technikfenster** öffnet ein unabhängiges Fenster für Sitzung, PC-/GPU-Leistung, VRAM, Netzwerk, Serverleistung und Shard.
+- In jedem Fenster steuert **Themen und Felder wählen** die persönliche Anzeige, unabhängig von der Freigabe durch den Sender. Änderungen dieser Auswahl werden gespeichert.
+- Beide Fenster lassen sich unabhängig verschieben und schließen. Das Technikfenster ist auch ohne Gruppenraum für eigene Daten nutzbar.
+
+## Aktualität und Versionsprüfung
+
+Einmal pro Programmstart prüft der Helfer im Hintergrund GitHub-Releases. Ein Fund zeigt eine Schaltfläche für Versionshinweise und Download. Es wird nichts automatisch installiert. Stabile und Preview-Versionen werden numerisch verglichen; der Preview-Kanal ist optional und wird beim nächsten Start berücksichtigt.
+
+**Solange dieses Repository privat ist, sind die Release-Metadaten für die anonyme Prüfung nicht erreichbar.** Das wird als eigener Status angezeigt; die Nutzung des Helfers bleibt möglich. Es wird kein GitHub-Zugangstoken im Programm hinterlegt. Bei einem öffentlichen Repository funktioniert derselbe Abruf ohne Anmeldung. Die private Release-Pipeline wird in diesem Auftrag nicht auf öffentlich umgestellt.
+
+Normale Messwerte werden nach drei Sekunden ohne frisches Frame ungültig. Wiederholte Frame-Sequenznummern frischen Werte nicht auf. Missionsdetails werden dagegen pro Auftragsrevision behalten, solange der aktuelle Stream denselben verfolgten Auftrag meldet. Bei Revision, Wegfall oder Kontextwechsel werden alte Details entfernt.
+
+## Entwicklung und Prüfungen
+
+Python 3.12 mit Tkinter:
 
 ```powershell
 py -3.12 -m pip install -r requirements.txt
 py -3.12 group_helper.py
+py -3.12 -m unittest discover -s tests -v
 ```
 
-## Designentscheidungen
+Desktop-Tests benötigen eine interaktive Windows-Sitzung oder unter Linux einen X-Display. Ein Testserver ersetzt das Spiel für die automatisierten Prüfungen; ein erfolgreicher Test ist kein Live-Nachweis für jeden Star-Citizen-Build. Windows-Paketierung und Windows-Fenster werden zusätzlich in GitHub Actions geprüft.
 
-- **Raum öffnen** und **Beitreten** sind eigenständige Aktionen.
-- **Eigene Telemetrie senden** und **Telemetrie der Gruppe empfangen** lassen sich unabhängig voneinander und im laufenden Raum umschalten. Standardmäßig sind lokale Abfrage und Senden aus. Empfangen ist an.
-- **Eigene Spieldaten lokal lesen** steuert die Verbindung zum lokalen Spielclient. Die Sende- und Empfangsoptionen steuern die Datenfreigabe im Raum.
-- Bei beiden Optionen aus bleibt die Teilnehmerliste sichtbar. Beim Abschalten des Sendens soll der Raum zuvor geteilte Werte entfernen.
-- Die Anzeige unterscheidet 0 % Gesundheit, fehlende Einzelwerte, Warten auf Spieldaten, deaktiviertes Teilen und Offline-Status.
-- Spielanbindung, Raumverbindung und Desktop-Anzeige werden als getrennte Komponenten entwickelt. Die Desktop-Anzeige soll die Gruppenwerte direkt darstellen.
+Umsetzung, Prüfumfang und Grenzen: [docs/IMPLEMENTATION-0.2.md](docs/IMPLEMENTATION-0.2.md).
 
-## Roadmap
+## Quellen und Fremdkomponenten
 
-1. **Oberfläche erproben.** Alle vier Sende- und Empfangsmodi mit jeweils ein- und ausgeschalteter lokaler Abfrage sowie die Anzeigezustände in der Vorschau testen. Kompakte Ansicht und Zweitmonitoransicht abstimmen.
-2. **Spielanbindung prüfen.** Den lokalen gRPC-Telemetriestream in 4.10.3 LIVE und 5.0 PTU je Build prüfen. Verfügbare Felder, fehlende Daten und Wiederverbindung dokumentieren.
-3. **Gruppenverbindung erweitern.** Lokal und über einen temporären Internet-Raum testen. Einen dauerhaften Raumdienst bei Bedarf evaluieren.
-4. **Portable Ausgaben testen.** Eigenständige Builds für Windows und Linux bereitstellen und die Spielanbindung unter Wine oder Proton prüfen.
-5. **Integration prüfen.** Anbindung an die SC-Steuerzentrale und eine optionale OBS-Ausgabe bewerten.
+- [Offizielle Telemetrie-Dokumentation](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/telemetry/) und [API-Referenz](https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/api/).
+- Das bisher eingebundene Schema stammt aus [SC Telemetry Deck](https://github.com/Sokren/sc-telemetry-deck/blob/main/schema/sc_extrait.desc), Git-Blob `b0e9407b00cf4b6dfbe858c975fa71afd210c21e`, unter [MPL 2.0](telemetry-schema.LICENSE). Ein passendes `telemetry-schema.desc` neben der Anwendung kann es ersetzen.
+- Cloudflared wird mit Versionsprüfung, Prüfsumme und eigenem Lizenztext ausgeliefert. Die Lizenzwahl für eigenen Projektcode erfolgt später.
+- `SC-Gruppenraum.html` und der alte CMD-Vorschau-Starter dokumentieren den frühen Entwurf; sie sind nicht die aktuelle Desktop-Oberfläche.
 
 ## Entwicklungsverlauf
 
@@ -94,3 +132,6 @@ py -3.12 group_helper.py
 - **11.12.2026** · Alternative DNS-Abfrage für Cloudflare-Tunnelnamen beim Öffnen und Beitreten ergänzt. Der Helfer prüft das HTTPS-Zertifikat gegen den ursprünglichen Tunnelnamen.
 - **11.12.2026** · Automatische LIVE-Einrichtung beim Einschalten der lokalen Abfrage unter Windows ergänzt. Der Helfer speichert die Einstellung im Benutzerprofil und zeigt bei fehlendem Stream den Starthinweis an.
 - **11.12.2026** · Telemetrietest um Spielkanal, Dienststart und lokale Portprüfung ergänzt. Der Helfer übernimmt den in `Game.log` gemeldeten Loopback-Port.
+
+
+- **19.12.2026** · Entwicklung 0.2: geführte Passphrase-Einrichtung, lokale Screenshot-OCR, sicherer Sitzungsspeicher, thematischer Feldkatalog und granulare Raumfreigabe. Datenabhängige Overlays, eigener HUD-Abgleich, Gefechtslagebild, separater Technikmonitor, Revisionscache für Aufträge und einmalige Versionsprüfung ergänzt. Sichtbarkeit und Projektlizenz bleiben unverändert.

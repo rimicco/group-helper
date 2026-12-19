@@ -163,49 +163,6 @@ class RoomTest(unittest.TestCase):
             self.assertEqual(restored[ship.id], ship)
             self.assertEqual(PRESETS[group.preset][1]["room.status"], COMPACT)
 
-    @unittest.skipUnless(os.name == "nt", "Windows-Einrichtung")
-    def test_local_query_configures_live_telemetry_for_the_user(self):
-        from pathlib import Path
-        import tkinter as tk
-        from uuid import uuid4
-        import winreg
-
-        from game_session import GameSession
-        from group_helper import GroupHelper, LIVE_START_NOTICE
-        from telemetry import LIVE_TELEMETRY_FLAG, enable_live_telemetry, live_setting_status, load_response_type
-
-        environment_key = rf"Software\TelemetrieHelfer-Test-{uuid4().hex}"
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, environment_key):
-            pass
-        self.addCleanup(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, environment_key)
-
-        root = tk.Tk()
-        response_type = load_response_type()
-        with TemporaryDirectory() as config, patch("overlay_settings.config_directory", return_value=Path(config)), patch(
-            "telemetry.WINDOWS_USER_ENVIRONMENT", environment_key
-        ), patch("telemetry.inspect_game_session", return_value=GameSession()), patch(
-            "telemetry._notify_windows_environment_changed"
-        ) as notify, patch(
-            "group_helper.port_error", return_value="Kein Dienst am lokalen Telemetrie-Port"
-        ), patch("group_helper.TelemetryReader") as reader:
-            app = GroupHelper(root, response_type)
-            try:
-                self.assertEqual(live_setting_status(), "fehlt")
-                app.query.set(True)
-                app.toggle_reader()
-                wait_for(lambda: app.notice.get() == LIVE_START_NOTICE, root.update)
-                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, environment_key) as key:
-                    self.assertEqual(winreg.QueryValueEx(key, LIVE_TELEMETRY_FLAG), ("true", winreg.REG_SZ))
-                enable_live_telemetry()
-                notify.assert_called_once_with()
-
-                publish = reader.call_args.args[1]
-                publish("Stream verbunden", response_type())
-                wait_for(lambda: not app.notice.get(), root.update)
-                self.assertEqual(live_setting_status(), "aktiviert")
-            finally:
-                app.close()
-
     @unittest.skipUnless(os.name == "nt", "Windows-Fenster")
     def test_two_windows_and_configurable_displays(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -266,13 +223,13 @@ class RoomTest(unittest.TestCase):
             wait_for(lambda: len(host.group.rows) == len(guest.group.rows) == 2, root.update)
             game = GameSession(running=True, channel="LIVE", log_readable=True, port=port)
             with patch("telemetry.inspect_game_session", return_value=game), patch(
-                "group_helper.enable_live_telemetry"
+                "telemetry.enable_live_telemetry"
             ) as setup_live:
                 host.query.set(True)
                 host.toggle_reader()
                 host.group.send.set(True)
                 wait_for(lambda: host_row() and host_row().health == 80 and host_row().status == "Lebt", root.update)
-                wait_for(lambda: not host.live_setup_thread.is_alive(), root.update)
+                root.update()
                 setup_live.assert_not_called()
                 self.assertFalse(host.notice.get())
                 self.assertEqual(host.reader.target.port, port)
@@ -341,20 +298,19 @@ class RoomTest(unittest.TestCase):
             host.overlays.add()
             host.overlays.toggle()
             environment = host.overlays.visible(host.overlays.selected)
+            environment.profile.hide_own_hud = False
             host.overlays.fields.selection_set("actor.state.seat_name")
             host.overlays.set_mode(DETAIL)
-            wait_for(lambda: OXYGEN in environment.summary.tiles and
-                     environment.summary.tiles[OXYGEN][2].cget("text") == "50 %", root.update)
+            wait_for(lambda: any("50 %" in tile[2].cget("text") for tile in environment.summary.tiles.values()), root.update)
             environment.arrow.invoke()
-            wait_for(lambda: "actor.state.seat_name" in environment.detail.tiles and
-                     "Langer Testwert" in environment.detail.tiles["actor.state.seat_name"][2].cget("text"), root.update)
+            wait_for(lambda: any("Langer Testwert" in tile[2].cget("text") for tile in environment.detail.tiles.values()), root.update)
             wait_for(lambda: environment.detail.canvas.yview()[1] < 1, root.update)
             environment.scroll(3)
             self.assertGreater(environment.detail.canvas.yview()[0], 0)
 
             host.group.send.set(False)
             wait_for(lambda: host_row() and host_row().health is None, root.update)
-            self.assertIsNone(overlay.summary.tiles[(host_row().id, True)][3].value)
+            self.assertNotIn((host_row().id, True), overlay.summary.tiles)
             self.assertIsNone(guest.group.monitor.rows[host_row().id][2].value)
             self.assertFalse(failures)
         finally:
@@ -365,3 +321,4 @@ class RoomTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
