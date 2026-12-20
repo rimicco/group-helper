@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag for the private Windows test release
+        description: Tag for the Windows preview release
         type: string
         default: v0.2.0-preview.6
   push:
@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   package:
-    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,7 +95,7 @@ jobs:
         with:
           name: windows-preview-candidate
           path: release
-      - name: Create the scanned preview release in the private repository
+      - name: Create the scanned preview release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,8 +105,8 @@ jobs:
             echo "Invalid preview tag" >&2
             exit 1
           fi
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" != true ]]; then
-            echo "The release target must be private" >&2
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Releases must be published from main" >&2
             exit 1
           fi
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -132,7 +132,7 @@ jobs:
 
           **Overlays und Diagnose:** Thematische Vorlagen enthalten alle passenden Felder in Kompakt; bestehende Themenvorlagen werden einmal bereinigt und aktiviert, etwa Umgebung ohne HP-Zeile. Eigene Mischungen bleiben unter Benutzerdefiniert möglich. Der Telemetrietest zeigt einen scrollbaren, kopierbaren Bericht mit Frame-Folge und gelieferten Themen. Wertzeilen und Balkenelemente bleiben bei Änderungen bestehen, statt laufend neu aufgebaut zu werden.
 
-          Die Versionsprüfung kann bei diesem privaten Repository keine öffentlichen Release-Metadaten abrufen. Repository-Sichtbarkeit und Projektlizenz sind unverändert.
+          Die Versionsprüfung verwendet anonym erreichbare GitHub-Release-Metadaten und installiert keine Updates automatisch. Hinweise zu Codesignierung und Projektlizenz stehen im README.
 
           Prüfsumme: **SHA256SUMS.txt**. Details, Grenzen und Prüfungen: README und docs/IMPLEMENTATION-0.2.md im Repository.
 

@@ -43,7 +43,7 @@ Für die Auswahl relevant:
 
 - Reguläre Codesignierungszertifikate sind auch für Privatentwickler erhältlich, beispielsweise [Certum Standard](https://www.certum.eu/en/code-signing-certificates/); Identitätsprüfung und ein geeigneter sicherer Signierzugang sind erforderlich.
 - Microsoft Artifact Signing ist für Public-Trust-Privatpersonen derzeit auf USA/Kanada beschränkt; eine deutsche Privatperson sollte daher nicht ohne vorherige Prüfung dafür eingeplant werden. Siehe [Microsoft: Voraussetzungen](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart#prerequisites).
-- Für ein später öffentliches Open-Source-Projekt kann [SignPath Foundation](https://signpath.org/terms) eine kostenlose Möglichkeit sein. Die dortigen OSS-, Lizenz- und Projektanforderungen müssen erfüllt werden. Repository-Sichtbarkeit und Projektlizenz bleiben wie vereinbart unverändert.
+- Für ein öffentliches Open-Source-Projekt kann [SignPath Foundation](https://signpath.org/terms) eine kostenlose Möglichkeit sein. Die dortigen OSS-, Lizenz- und Projektanforderungen müssen gesondert erfüllt werden. Eine öffentliche Repository-Sichtbarkeit allein ersetzt diese Prüfung nicht. Die Wahl einer eigenen Projektlizenz bleibt eine separate Entscheidung; eine kostenpflichtige Signierung ist nicht vorgesehen.
 
 Weitere Grundlage: [Microsoft: Code signing options](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options).
 

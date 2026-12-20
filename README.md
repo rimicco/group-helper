@@ -2,11 +2,11 @@
 
 Star-Citizen-Gruppenhelfer mit thematischen Spiel-Overlays, einem Gefechtslagebild und einem separaten Technikmonitor. Jeder Teilnehmer entscheidet selbst, welche seiner Daten er mit dem Raum teilt. Zuschauer benötigen keinen laufenden Spielclient.
 
-Aktuelle Entwicklungsversion: **0.2.0-preview.6**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
+Aktuelle Entwicklungsversion: **0.2.0-preview.6**. Die Wahl einer eigenen Projektlizenz steht noch aus. Bestehende Fremdlizenzen bleiben erhalten. Die Vorbereitung und Prüfung der Veröffentlichung sind in [docs/PUBLISHING.md](docs/PUBLISHING.md) dokumentiert.
 
 ## Windows starten
 
-1. Unter [Releases](https://github.com/rimicco/group-helper/releases) die aktuelle **telemetrie-helfer-windows-x64.zip** herunterladen. Zugriff auf das private Repository ist erforderlich.
+1. Unter [Releases](https://github.com/rimicco/group-helper/releases) die aktuelle **telemetrie-helfer-windows-x64.zip** herunterladen.
 2. Den vollständigen Ordner entpacken und **Telemetrie Helfer.exe** starten. Die Prüfsumme steht in **SHA256SUMS.txt**.
 3. **Telemetrie einrichten …** öffnen. Eigene Daten werden erst mit **Telemetrie starten** gelesen; **Telemetrie stoppen** beendet den Abruf.
 4. Wer nur Gruppenwerte ansehen möchte, kann direkt im Tab **Gruppenraum** beitreten.
@@ -112,7 +112,7 @@ Der Testbericht öffnet sich in einem scrollbaren, kopierbaren Fenster. Er trenn
 
 Einmal pro Programmstart prüft der Helfer im Hintergrund GitHub-Releases. Ein Fund zeigt eine Schaltfläche für Versionshinweise und Download. Es wird nichts automatisch installiert. Stabile und Preview-Versionen werden numerisch verglichen; der Preview-Kanal ist optional und wird beim nächsten Start berücksichtigt.
 
-**Solange dieses Repository privat ist, sind die Release-Metadaten für die anonyme Prüfung nicht erreichbar.** Das wird als eigener Status angezeigt; die Nutzung des Helfers bleibt möglich. Es wird kein GitHub-Zugangstoken im Programm hinterlegt. Bei einem öffentlichen Repository funktioniert derselbe Abruf ohne Anmeldung. Die private Release-Pipeline wird in diesem Auftrag nicht auf öffentlich umgestellt.
+Die Versionsprüfung benötigt anonym erreichbare GitHub-Releases. Bei einem öffentlichen Repository funktioniert sie ohne Anmeldung; bei privaten oder nicht erreichbaren Release-Metadaten zeigt sie einen entsprechenden Status und blockiert die Anwendung nicht. Es wird kein GitHub-Zugangstoken im Programm hinterlegt. Der Release-Workflow unterstützt die Veröffentlichung aus **main** unabhängig von der Repository-Sichtbarkeit; Tests, Prüfsummen und ClamAV bleiben vorgeschaltet.
 
 Normale Messwerte werden nach drei Sekunden ohne frisches Frame ungültig. Wiederholte Frame-Sequenznummern frischen Werte nicht auf. Missionsdetails werden dagegen pro Auftragsrevision behalten, solange der aktuelle Stream denselben verfolgten Auftrag meldet. Bei Revision, Wegfall oder Kontextwechsel werden alte Details entfernt.
 
