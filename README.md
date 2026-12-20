@@ -11,6 +11,8 @@ Aktuelle Entwicklungsversion: **0.2.0-preview.6**. Repository und Windows-Releas
 3. **Telemetrie einrichten …** öffnen. Eigene Daten werden erst mit **Telemetrie starten** gelesen; **Telemetrie stoppen** beendet den Abruf.
 4. Wer nur Gruppenwerte ansehen möchte, kann direkt im Tab **Gruppenraum** beitreten.
 
+Die bisherigen privaten Vorschauen sind **nicht Authenticode-signiert**. Windows kann deshalb **Unbekannter Herausgeber** und eine SmartScreen-Warnung anzeigen. Prüfsummen und Virenprüfung ersetzen keine Codesignierung. Der Vergleich der veröffentlichten Vorschauen 5 und 6 sowie die noch erforderliche verifizierte Signieridentität sind in [docs/SMARTSCREEN.md](docs/SMARTSCREEN.md) dokumentiert.
+
 ## Star Citizen einrichten
 
 Im Spiel **Options → Comms, FOIP, VR & Head Tracking** öffnen:
