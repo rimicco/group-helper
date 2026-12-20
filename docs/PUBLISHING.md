@@ -20,7 +20,7 @@ Die Veröffentlichung betrifft auch die bisherigen Releases und die Actions-Hist
 
 ## Weitere Versionen und Aktualitätsprüfung
 
-Der bisher auf private Repositories beschränkte Release-Workflow ist für beide Sichtbarkeiten angepasst. Er veröffentlicht weiterhin nur aus `main`, prüft den Preview-Tag und führt vor dem Bereitstellen Tests, Paketprüfung, SHA-256-Prüfung und ClamAV aus. Bereits bestehende Release-Tags werden nicht überschrieben.
+Der bisher auf private Repositories beschränkte Release-Workflow ist für beide Sichtbarkeiten angepasst. Er veröffentlicht weiterhin nur aus `main`, prüft den Versionstag und führt vor dem Bereitstellen Tests, Paketprüfung, SHA-256-Prüfung und ClamAV aus. Bereits bestehende Release-Tags werden nicht überschrieben. Ab Version 1.0.0 werden reguläre Releases ohne Preview-Zusatz erstellt.
 
 Die bereits ausgelieferte Anwendung fragt öffentliche GitHub-Releases anonym ab. Für die reine Sichtbarkeitsänderung ist keine neue EXE nötig. Nach der Umstellung sollen die Release-API und der Download ohne Repository-Anmeldung erreichbar sein.
 

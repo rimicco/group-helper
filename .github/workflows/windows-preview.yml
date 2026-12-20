@@ -1,12 +1,12 @@
-name: Windows preview release
+name: Windows release
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag for the Windows preview release
+        description: Tag for the Windows release
         type: string
-        default: v0.2.0-preview.6
+        default: v1.0.0
   push:
     branches: [main]
     paths:
@@ -25,6 +25,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt "pyinstaller>=6,<7"
+      - name: Verify the release tag matches the application version
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag || 'v1.0.0' }}
+        run: |
+          $version = (python -c "from version_check import APP_VERSION; print(APP_VERSION)").Trim()
+          if ($LASTEXITCODE -ne 0 -or $env:RELEASE_TAG -cne "v$version") {
+            throw "Release tag must match the application version"
+          }
       - name: Test Star Citizen telemetry and room features
         run: python -m unittest discover -s tests -v
       - name: Verify and stage the official Cloudflare executable
@@ -43,7 +52,7 @@ jobs:
         env:
           PYTHONPATH: "."
         run: python tests/smoke_internet_room.py --simulate-dns-failure
-      - run: python -m PyInstaller --noconfirm --onedir --windowed --name "Telemetrie Helfer" --add-data "telemetry-schema.b64:." --add-data "windows_ocr.ps1:." --collect-submodules keyring.backends group_helper.py
+      - run: python -m PyInstaller --noconfirm --onedir --windowed --name "Telemetrie Helfer" --version-file windows-version-info.txt --add-data "telemetry-schema.b64:." --add-data "windows_ocr.ps1:." --collect-submodules keyring.backends group_helper.py
       - name: Archive the portable Windows folder and record its hash
         shell: pwsh
         run: |
@@ -51,6 +60,13 @@ jobs:
           if (-not (Test-Path -LiteralPath "$folder/_internal/telemetry-schema.b64")) {
             throw "Missing packaged telemetry schema"
           }
+          $version = (python -c "from version_check import APP_VERSION; print(APP_VERSION)").Trim()
+          if ($LASTEXITCODE -ne 0) { throw "Could not read the application version" }
+          $built = (Get-Item -LiteralPath "$folder/Telemetrie Helfer.exe").VersionInfo
+          if ($built.ProductVersion -cne $version -or $built.FileVersion -cne "$version.0") {
+            throw "The executable version does not match the application version"
+          }
+          Write-Output "Verified executable product version: $($built.ProductVersion)"
           Copy-Item -LiteralPath "cloudflared.exe", "LICENSE-cloudflared.txt", "telemetry-schema.LICENSE" -Destination $folder
           $null = New-Item -ItemType Directory -Path release
           Compress-Archive -LiteralPath $folder -DestinationPath "release/telemetrie-helfer-windows-x64.zip"
@@ -58,7 +74,7 @@ jobs:
           "$hash  telemetrie-helfer-windows-x64.zip" | Set-Content -Encoding ascii -LiteralPath "release/SHA256SUMS.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-preview-candidate
+          name: windows-release-candidate
           path: release/
           if-no-files-found: error
 
@@ -68,7 +84,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: windows-preview-candidate
+          name: windows-release-candidate
           path: release
       - name: Check the exact ZIP and its contents with ClamAV
         shell: bash
@@ -93,16 +109,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: windows-preview-candidate
+          name: windows-release-candidate
           path: release
-      - name: Create the scanned preview release
+      - name: Create the scanned release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || 'v0.2.0-preview.6' }}
+          RELEASE_TAG: ${{ inputs.tag || 'v1.0.0' }}
         run: |
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]; then
-            echo "Invalid preview tag" >&2
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag" >&2
             exit 1
           fi
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then
@@ -110,7 +126,7 @@ jobs:
             exit 1
           fi
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "This preview version already exists"
+            echo "This version already exists"
             exit 0
           fi
           (
@@ -118,7 +134,7 @@ jobs:
             sha256sum --check SHA256SUMS.txt
           )
           cat > notes.md <<EOF
-          Telemetrie Helfer 0.2 Vorschau 6: frei anordenbare Strategiekacheln aus geteilten Raumdaten, ruhige Wertaktualisierung und überarbeitete Overlay-Vorlagen, Raumübersicht und Telemetriediagnose.
+          Telemetrie Helfer 1.0.0: reguläre Version ohne Preview-Zusatz. Versionsanzeige, Windows-Dateiversion und Release-Tag sind auf 1.0.0 abgestimmt.
 
           Lade die Windows-ZIP unter **Assets**, entpacke den gesamten Ordner und starte **Telemetrie Helfer.exe**.
 
@@ -139,7 +155,7 @@ jobs:
           Quellstand $GITHUB_SHA
           EOF
           gh release create "$RELEASE_TAG" release/telemetrie-helfer-windows-x64.zip release/SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Telemetrie Helfer $RELEASE_TAG" --notes-file notes.md
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'
 

@@ -127,3 +127,11 @@ Die lokale Kontrollansicht und der separate Technikmonitor dürfen eigene lokale
 Die verschiedenen Fenster lesen beim Speichern den neuesten Präferenzstand ein und verändern nur ihren Schlüssel. So kann das Speichern eines Layouts keine zwischenzeitlich geänderte Freigabemaske überschreiben. Diese Wechselwirkung ist eigens getestet.
 
 Lokale Prüfung mit X-Display: **38 Tests**, davon **33 erfolgreich**, fünf Windows-Prüfungen plattformbedingt übersprungen. Dazu visuelle Kontrolle der Raumtabelle, Umgebungsfeldauswahl, Strategiekacheln und Testausgabe mit ausdrücklich simulierten Daten; Python-Kompilierung und `git diff --check`. Native Windows-Prüfungen, externe Tunneltests, Paketierung, Prüfsummen und ClamAV folgen im bestehenden privaten Release-Workflow. Ein Spiel-Live-Test und ein hardwareübergreifender Nachweis vollständiger Flackerfreiheit können hier nicht erbracht werden.
+
+## Version 1.0.0 · Regulärer Release
+
+Auf Nutzerwunsch entfällt der Preview-Zusatz. Die Anwendung meldet `1.0.0`, das Release verwendet `v1.0.0` und wird ohne Pre-release-Markierung als aktuelles Release erstellt. Historische Vorschau-Tags bleiben erhalten. Die optionale Auswahl von Testversionen in der Aktualitätsprüfung bleibt verfügbar; für neue Einstellungen einer regulären Version ist sie standardmäßig aus.
+
+Die Windows-EXE erhält Produktversion `1.0.0` und Dateiversion `1.0.0.0`. Der Build prüft die Übereinstimmung von Release-Tag, Anwendungsversion und den tatsächlichen EXE-Metadaten. Diese Versionsressource ist keine Herausgebersignatur. Codesignierung und Lizenzwahl bleiben separate, offene Schritte.
+
+Die vorhandene Versionsprüfung deckt zusätzlich das Upgrade von `0.2.0-preview.6` nach `v1.0.0`, den regulären Kanal ohne Vorschauen, den bereits aktuellen Stand und das Auslassen späterer Testversionen ab. Funktionstests, externe Tunneltests, Paketprüfung, Prüfsummen und ClamAV bleiben im Release-Ablauf enthalten.

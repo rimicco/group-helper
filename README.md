@@ -2,7 +2,7 @@
 
 Star-Citizen-Gruppenhelfer mit thematischen Spiel-Overlays, einem Gefechtslagebild und einem separaten Technikmonitor. Jeder Teilnehmer entscheidet selbst, welche seiner Daten er mit dem Raum teilt. Zuschauer benötigen keinen laufenden Spielclient.
 
-Aktuelle Entwicklungsversion: **0.2.0-preview.6**. Die Wahl einer eigenen Projektlizenz steht noch aus. Bestehende Fremdlizenzen bleiben erhalten. Die Vorbereitung und Prüfung der Veröffentlichung sind in [docs/PUBLISHING.md](docs/PUBLISHING.md) dokumentiert.
+Aktuelle Version: **1.0.0**. Die Wahl einer eigenen Projektlizenz steht noch aus. Bestehende Fremdlizenzen bleiben erhalten. Die Vorbereitung und Prüfung der Veröffentlichung sind in [docs/PUBLISHING.md](docs/PUBLISHING.md) dokumentiert.
 
 ## Windows starten
 
@@ -11,7 +11,7 @@ Aktuelle Entwicklungsversion: **0.2.0-preview.6**. Die Wahl einer eigenen Projek
 3. **Telemetrie einrichten …** öffnen. Eigene Daten werden erst mit **Telemetrie starten** gelesen; **Telemetrie stoppen** beendet den Abruf.
 4. Wer nur Gruppenwerte ansehen möchte, kann direkt im Tab **Gruppenraum** beitreten.
 
-Die bisherigen privaten Vorschauen sind **nicht Authenticode-signiert**. Windows kann deshalb **Unbekannter Herausgeber** und eine SmartScreen-Warnung anzeigen. Prüfsummen und Virenprüfung ersetzen keine Codesignierung. Der Vergleich der veröffentlichten Vorschauen 5 und 6 sowie die noch erforderliche verifizierte Signieridentität sind in [docs/SMARTSCREEN.md](docs/SMARTSCREEN.md) dokumentiert.
+Die Anwendung ist weiterhin **nicht Authenticode-signiert**. Windows kann deshalb **Unbekannter Herausgeber** und eine SmartScreen-Warnung anzeigen. Prüfsummen und Virenprüfung ersetzen keine Codesignierung. Der Vergleich der früheren Vorschauen 5 und 6 sowie die noch erforderliche verifizierte Signieridentität sind in [docs/SMARTSCREEN.md](docs/SMARTSCREEN.md) dokumentiert.
 
 ## Star Citizen einrichten
 
@@ -168,3 +168,5 @@ Umsetzung, Prüfumfang und Grenzen: [docs/IMPLEMENTATION-0.2.md](docs/IMPLEMENTA
 - **19.12.2026** · Vorschau 0.2.0-preview.5: Alle Telemetriefelder beim Start ausgewählt; ohne gespeicherte Freigabeauswahl auch sämtliche angebotenen Freigaben vorausgewählt. Gespeicherte Abwahlen bleiben erhalten. Abruf und Übertragung starten weiterhin über die jeweiligen Buttons.
 
 - **20.12.2026** · Vorschau 0.2.0-preview.6: Thematisch bereinigte, aktivierte Overlay-Vorlagen; erweiterte Raumtabelle und aussagekräftiger Testbericht. Frei anordenbare Strategiekacheln mit gespeicherter Größe/Position, ausschließlich aus geteilten Raumdaten. Wertzeilen und Balken werden ohne periodischen Neuaufbau aktualisiert.
+
+- **20.12.2026** · **1.0.0**: Reguläre Version ohne Preview-Zusatz. Anwendungsanzeige, Windows-Datei-/Produktversion und Release-Tag sind abgestimmt. Das GitHub-Release wird als reguläres aktuelles Release veröffentlicht; der Versionsvergleich erkennt das Upgrade von den bisherigen Vorschauen.

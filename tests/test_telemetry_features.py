@@ -168,6 +168,11 @@ class TelemetryFeaturesTest(unittest.TestCase):
         self.assertGreater(version_key("0.2.0"), version_key("0.2.0-preview.99"))
         self.assertIsNone(version_key("not-a-version"))
         self.assertFalse(check_releases(opener=Mock(side_effect=OSError)).url)
+        stable = releases + [dict(tag_name="v1.0.0", prerelease=False)]
+        self.assertEqual(newer_release(stable, "0.2.0-preview.6").version, "v1.0.0")
+        self.assertEqual(newer_release(stable, "0.2.0-preview.6", include_previews=False).version, "v1.0.0")
+        self.assertFalse(newer_release(stable, "1.0.0").version)
+        self.assertFalse(newer_release([dict(tag_name="v1.1.0-preview.1", prerelease=True)], "1.0.0").version)
 
 
 if __name__ == "__main__": unittest.main()
