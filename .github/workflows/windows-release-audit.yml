@@ -1,0 +1,28 @@
+name: Published Windows signature audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-release-audit.yml
+      - scripts/audit-windows-releases.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect published release hashes and Authenticode signatures
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/audit-windows-releases.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-signature-audit
+          path: windows-release-audit.json
+          if-no-files-found: error
