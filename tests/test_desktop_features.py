@@ -123,7 +123,7 @@ class DesktopFeaturesTest(unittest.TestCase):
                 pump(lambda: any("0 %" in tile[2].cget("text") and "Nein" in tile[2].cget("text")
                                  for tile in overlay.summary.tiles.values()))
                 self.assertTrue(overlay.winfo_ismapped())
-                self.assertTrue(app.group.monitor.rows)
+                self.assertFalse(app.group.monitor.rows)  # Strategy uses room data, not unshared local values.
                 self.assertTrue(app.group.technical_monitor.rows)
                 pump(lambda: monitor.control_view.tree.exists("local:" + balance) and
                      monitor.control_view.tree.set("local:" + balance, "status") == "Vorhanden")

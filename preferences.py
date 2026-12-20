@@ -20,7 +20,13 @@ class Preferences:
         return self.data.get(key, default)
 
     def set(self, key, value):
-        self.data[key] = value
+        try:
+            latest = json.loads(self.path.read_text(encoding="utf-8"))
+            if not isinstance(latest, dict): latest = {}
+        except (OSError, ValueError):
+            latest = self.data.copy()
+        latest[key] = value
+        self.data = latest
         self.path.parent.mkdir(parents=True, exist_ok=True)
         path = None
         try:

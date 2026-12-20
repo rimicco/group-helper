@@ -17,6 +17,7 @@ from setup_dialog import SetupDialog
 from preferences import Preferences
 from field_picker import FieldPicker
 from checkbox_widgets import checkbox_image
+from diagnostic_window import show_report
 from telemetry_fields import THEMES, field_label, formatted, theme_for
 from version_check import APP_VERSION, check_releases
 from telemetry import (
@@ -90,7 +91,7 @@ class GroupHelper(ttk.Frame):
         self.enabled = set()
 
         window.title(f"Telemetrie Helfer {APP_VERSION} · Star Citizen")
-        window.geometry("1060x800")
+        window.geometry("1280x900")
         window.minsize(630, 475)
         window.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -339,7 +340,7 @@ class GroupHelper(ttk.Frame):
         self.sync_reader()
         self.render()
         self.check_button.state(["!disabled"])
-        messagebox.showinfo("Telemetrietest", check.report(connection, target), parent=self.window)
+        show_report(self.window, check.report(connection, target))
 
     def render(self):
         now = monotonic()
@@ -349,7 +350,8 @@ class GroupHelper(ttk.Frame):
             status = self.connection
             query_enabled = self.query_enabled
         address = self.reader.target.address if self.reader is not None else ADDRESS
-        self.status.set(f"{status} · {address} · {len(enabled)}/{len(self.fields)} Felder")
+        status_text = f"{status} · {address} · {len(enabled)}/{len(self.fields)} Felder"
+        if self.status.get() != status_text: self.status.set(status_text)
         for key in self.fields:
             if key not in enabled:
                 output = "Aus"
@@ -399,7 +401,7 @@ class GroupHelper(ttk.Frame):
             self.notice.set(f"Telemetrietest läuft ({CHECK_SECONDS} Sekunden) …")
         elif self.connection.startswith("Passphrase prüfen"):
             self.notice.set("Bitte Telemetrie einrichten öffnen und die aktuelle Passphrase aus dem Spielmenü übernehmen.")
-        self.timer = self.after(150, self.refresh)
+        self.timer = self.after(250, self.refresh)
 
     def close(self):
         with self.lock:

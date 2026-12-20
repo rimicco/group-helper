@@ -14,6 +14,7 @@ from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
 from google.protobuf.descriptor import FieldDescriptor
 
 from game_session import GameSession, inspect_game_session
+from telemetry_fields import THEMES, present, theme_for
 
 HOST = "127.0.0.1"
 PORT = 2942
@@ -237,17 +238,29 @@ def _notify_windows_environment_changed():
 
 class TelemetryCheck:
     def __init__(self, fields):
-        self.paths = {key: fields[key] for key in VITAL_FIELDS if key in fields}
+        self.paths = dict(fields)
         self.frames = 0
         self.values = {}
         self.changed = set()
         self.probe = None
+        self.last_sequence = None
+        self.sequence_frames = 0
+        self.repeated_frames = 0
 
     def observe(self, frame):
         self.frames += 1
+        sequence_path = self.paths.get("header.sequence")
+        if sequence_path:
+            sequence = field_value(frame, sequence_path)
+            if sequence is not MISSING:
+                self.sequence_frames += 1
+                if sequence == self.last_sequence:
+                    self.repeated_frames += 1
+                    return
+                self.last_sequence = sequence
         for key, path in self.paths.items():
             value = field_value(frame, path)
-            if type(value) in (int, float):
+            if value is not MISSING and present(value):
                 previous = self.values.get(key, value)
                 if previous != value:
                     self.changed.add(key)
@@ -259,25 +272,36 @@ class TelemetryCheck:
         if probe is not None and not self.frames:
             target = probe.target
             tcp = probe.port_problem or "erreichbar"
-        lines = [
+        lines = ["Stream empfangen · Datentransport im Test erfolgreich" if self.frames else "Kein Stream empfangen · Verbindung prüfen", "",
             f"TCP {target.address} · {tcp}",
             f"Telemetriestream · {self.frames} Frames in {CHECK_SECONDS} Sekunden",
         ]
-        if not self.frames and connection != tcp:
-            lines.append(connection)
+        if self.sequence_frames:
+            lines.append(f"Frame-Folge · {self.sequence_frames - self.repeated_frames} neue Folgen, {self.repeated_frames} Wiederholungen")
+            if self.sequence_frames > 1 and self.repeated_frames == self.sequence_frames - 1:
+                lines.append("Hinweis · Stream liefert wiederholt denselben Frame; Messwerte können eingefroren sein.")
+        else:
+            lines.append("Frame-Folge · ohne gelieferte Frame-Nummer nicht prüfbar")
+        lines.append(f"Aktueller Verbindungsstatus · {connection}")
         game = target.game
         if game.running is False:
             lines.append("Spielclient · nicht gestartet")
         if game.running is True:
             lines.append(f"Spielclient · {game.channel or 'Kanal unbekannt'}")
-            if game.port is not None:
+            if not self.frames and game.port is not None:
                 lines.append(f"Game.log · Dienststart auf Port {game.port} protokolliert")
-            elif game.log_readable:
+            elif not self.frames and game.log_readable:
                 lines.append("Game.log · kein Start des Telemetriedienstes protokolliert")
-            else:
+            elif not self.frames:
                 lines.append("Game.log · für den Helfer nicht verfügbar")
         if probe is not None and probe.bind_problem and not self.frames:
             lines.append(probe.bind_problem)
+        lines.extend(("", f"Empfangene Messfelder · {len(self.values)} von {len(self.paths)} Schema-Pfaden im Testzeitraum"))
+        for theme, title in THEMES.items():
+            keys = [key for key in self.paths if theme_for(key) == theme]
+            if keys:
+                lines.append(f"{title} · {sum(key in self.values for key in keys)} / {len(keys)} geliefert")
+        lines.append("")
         for name, path in VITAL_SIGN_PATHS.items():
             current_key = f"{path}.current"
             maximum_key = f"{path}.max"
@@ -286,7 +310,7 @@ class TelemetryCheck:
             if current_key not in self.paths:
                 result = "Feld fehlt im geladenen Schema"
             elif current is None:
-                result = "kein aktueller Wert empfangen"
+                result = "im Testzeitraum nicht geliefert"
             else:
                 result = f"{current:.6g}"
                 if maximum is not None:
@@ -294,8 +318,8 @@ class TelemetryCheck:
                 if current_key in self.changed:
                     result += " (Änderung beobachtet)"
             lines.append(f"{name} · {result}")
-        if probe is not None and probe.live_setting is not None:
-            lines.append(f"Windows-Benutzereinstellung für LIVE · {probe.live_setting}")
+        lines.extend(("", "Fehlende Spielwerte hängen von Spielzustand und Build ab und bedeuten bei laufendem Stream keinen Verbindungsfehler.",
+                      "Für Sitzungs-, Leistungs- und Netzwerkdaten im Spiel zusätzlich Game Telemetry Debug Info aktivieren."))
         return "\n".join(lines)
 
 

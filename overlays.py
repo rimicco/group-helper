@@ -7,7 +7,7 @@ from tkinter import ttk
 from group_room import CARD, HEALTH_COLOR, MUTED, SURFACE, TEXT, TRACK, VitalBar
 from overlay_settings import (
     COMPACT, DETAIL, HIDDEN, MODES, OXYGEN, OXYGEN_PATH, PRESETS, ROOM_FIELDS, ROOM_OVERLAY,
-    OverlayProfile, OverlayStore, field_label, game_fields,
+    OverlayProfile, OverlayStore, field_label, game_fields, preset_fields,
 )
 from overlay_window import WINDOWS, move_window, point_on_screen, set_click_through
 from room import gauge_percent
@@ -276,13 +276,16 @@ class TelemetryOverlay(tk.Toplevel):
         group = set(keys) & ROOM_FIELDS.keys()
         for member in members:
             local = member.own
-            available = values if local else member.values
+            available = dict(values if local else member.values)
+            if OXYGEN in keys and OXYGEN not in available:
+                oxygen = gauge_percent(available.get(OXYGEN_PATH + ".current"), available.get(OXYGEN_PATH + ".max"))
+                if oxygen is not None: available[OXYGEN] = f"{oxygen:.0f} %"
             selected = [key for key in keys if not (local and hide_own_hud and key in hud_fields)]
             room_selected = set(selected) & group
             bar = "room.health" in room_selected and member.health is not None
             status = member.status if "room.status" in room_selected else ""
             if room_selected and (bar or status):
-                title = member.name if "room.name" in group else ""
+                title = member.name if "room.name" in room_selected else ""
                 entries.append(((member.id, bar), title, status, bar, member.health))
             for theme, title in THEMES.items():
                 theme_keys = [key for key in selected if key not in ROOM_FIELDS and theme_for(key) == theme and present(available.get(key))]
@@ -399,6 +402,11 @@ class OverlayManager(ttk.Frame):
 
     def set_catalog(self, fields):
         self.schema_keys = set(fields)
+        for profile in self.profiles.values():
+            before = (profile.fields.copy(), profile.content_version)
+            profile.apply_catalog(self.schema_keys)
+            if before != (profile.fields, profile.content_version):
+                self.queue_save(profile)
         self.list_fields()
 
     def refresh_list(self):
@@ -439,6 +447,7 @@ class OverlayManager(ttk.Frame):
     def add(self):
         canonical = ROOM_OVERLAY if self.preset.get() == next(iter(PRESETS)) and ROOM_OVERLAY not in self.profiles else None
         profile = OverlayProfile.from_preset(self.preset.get(), canonical)
+        profile.apply_catalog(self.schema_keys)
         self.profiles[profile.id] = profile
         self.selected = profile.id
         self.refresh_list()
@@ -490,7 +499,7 @@ class OverlayManager(ttk.Frame):
         if self.selected not in self.profiles:
             return
         profile = self.profiles[self.selected]
-        keys = dict.fromkeys([*profile.fields, *ROOM_FIELDS, OXYGEN, *sorted(self.schema_keys)])
+        keys = sorted(preset_fields(profile.preset, self.schema_keys))
         token = self.search.get().casefold().strip()
         for theme, title in THEMES.items():
             matching = [key for key in keys if theme_for(key) == theme and theme not in ("technical", "haptics")
@@ -519,8 +528,12 @@ class OverlayManager(ttk.Frame):
         field = selected[0]
         keys = self.fields.get_children(field) if field.startswith("theme:") else [field]
         for key in keys:
-            if mode == HIDDEN: profile.fields.pop(key, None)
-            else: profile.fields[key] = mode
+            if mode == HIDDEN:
+                profile.fields.pop(key, None)
+                if key not in profile.disabled_fields: profile.disabled_fields.append(key)
+            else:
+                profile.fields[key] = mode
+                if key in profile.disabled_fields: profile.disabled_fields.remove(key)
             self.fields.set(key, "mode", mode)
         self.queue_save(profile)
 
@@ -534,6 +547,7 @@ class OverlayManager(ttk.Frame):
         key = profile_id or self.selected
         if key == ROOM_OVERLAY and key not in self.profiles:
             self.profiles[key] = OverlayProfile.from_preset(next(iter(PRESETS)), ROOM_OVERLAY)
+            self.profiles[key].apply_catalog(self.schema_keys)
             self.selected = key
             self.refresh_list()
             self.load_profile()

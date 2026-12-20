@@ -6,7 +6,7 @@ from tkinter import ttk
 
 from overlay_settings import ROOM_OVERLAY
 from room import LIFE_LABELS, RoomError, RoomSession, shared_values
-from telemetry_fields import present
+from telemetry_fields import present, formatted
 
 SURFACE = "#101a29"
 CARD = "#192738"
@@ -70,6 +70,7 @@ class DisplayRow:
     own: bool = False
     values: dict = field(default_factory=dict)
     life: str | None = None
+    data_status: str = ""
 
 
 class VitalBar(tk.Canvas):
@@ -80,6 +81,9 @@ class VitalBar(tk.Canvas):
         self.color = color
         self.value = None
         self.font = ("Segoe UI", 9 if compact else 12, "bold")
+        self.fill_item = self.create_rectangle(0, 0, 0, 0, fill=self.color, width=0)
+        self.name_item = self.create_text(7, 0, text=self.name, font=self.font, fill=TEXT, anchor="w")
+        self.value_item = self.create_text(0, 0, font=self.font, fill=TEXT, anchor="e")
         self.bind("<Configure>", lambda _event: self.draw())
 
     def update_value(self, value):
@@ -88,13 +92,11 @@ class VitalBar(tk.Canvas):
             self.draw()
 
     def draw(self):
-        self.delete("all")
         width, height = self.winfo_width(), self.winfo_height()
-        if self.value is not None:
-            self.create_rectangle(0, 0, width * self.value / 100, height, fill=self.color, width=0)
-        self.create_text(7, height / 2, text=self.name, font=self.font, fill=TEXT, anchor="w")
-        self.create_text(width - 7, height / 2, text=percent_text(self.value),
-                         font=self.font, fill=TEXT, anchor="e")
+        self.coords(self.fill_item, 0, 0, width * max(0, min(100, self.value or 0)) / 100, height)
+        self.coords(self.name_item, 7, height / 2)
+        self.coords(self.value_item, width - 7, height / 2)
+        self.itemconfigure(self.value_item, text=percent_text(self.value))
 
 
 
@@ -105,7 +107,7 @@ def character_status(health, status):
         return LIFE_LABELS[status]
     if health is None:
         return "Wartet auf Spieldaten"
-    return "Zustand unklar" if health == 0 else "HP empfangen"
+    return "Zustand unklar" if health == 0 else "Lebensstatus unbekannt"
 
 
 class GroupRoom(ttk.Frame):
@@ -117,6 +119,7 @@ class GroupRoom(ttk.Frame):
         self.monitor = None
         self.technical_monitor = None
         self.rows = []
+        self.room_rows = []
         self.connected = False
         self.transfer_members = ()
         self.transfer_context = (None, None, False, {}, None)
@@ -198,15 +201,22 @@ class GroupRoom(ttk.Frame):
 
         roster = ttk.Frame(self)
         roster.pack(fill="both", expand=True)
-        columns = ("name", "health", "status")
+        columns = ("name", "data", "location", "ship", "role", "health", "status", "fields")
         self.tree = ttk.Treeview(roster, show="headings", columns=columns, height=5)
-        for column, label, width in zip(columns, ("Teilnehmer", "HP", "Status"), (135, 60, 200)):
+        for column, label, width in zip(columns,
+            ("Teilnehmer", "Datenstatus", "Aufenthaltsort", "Schiff / Fahrzeug", "Rolle / Sitz", "HP", "Zustand", "Felder"),
+            (135, 155, 190, 160, 155, 60, 155, 55)):
             self.tree.heading(column, text=label)
-            self.tree.column(column, width=width, minwidth=48, stretch=column in ("name", "status"))
-        self.tree.pack(side="left", fill="both", expand=True)
+            self.tree.column(column, width=width, minwidth=48, stretch=column in ("name", "location", "ship", "status"))
+        roster.rowconfigure(0, weight=1)
+        roster.columnconfigure(0, weight=1)
+        self.tree.grid(row=0, column=0, sticky="nsew")
         scroll = ttk.Scrollbar(roster, orient="vertical", command=self.tree.yview)
-        scroll.pack(side="right", fill="y")
+        scroll.grid(row=0, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=scroll.set)
+        horizontal = ttk.Scrollbar(roster, orient="horizontal", command=self.tree.xview)
+        horizontal.grid(row=1, column=0, sticky="ew")
+        self.tree.configure(xscrollcommand=horizontal.set)
         self.apply_button_state()
 
     def layout_transfer_controls(self, event):
@@ -268,6 +278,7 @@ class GroupRoom(ttk.Frame):
             self.session.close()
             self.session = None
         self.connected = False
+        self.room_rows = []
         self.status.set(reason)
         self.clipboard_notice.set("")
         if self.overlays.visible(ROOM_OVERLAY) is not None:
@@ -309,7 +320,7 @@ class GroupRoom(ttk.Frame):
         if self.monitor is None or not self.monitor.winfo_exists():
             from tactical_display import TacticalDisplay
             self.monitor = TacticalDisplay(self)
-            self.monitor.render(self.display_caption(), self.rows)
+            self.monitor.render(self.display_caption(), self.rows, room_rows=self.room_rows)
         else:
             self.monitor.deiconify()
         self.monitor.lift()
@@ -340,6 +351,7 @@ class GroupRoom(ttk.Frame):
         self.transfer_context = (health, life, local_query, values, shared_fields)
         self.overlay_controls()
         if self.session is None:
+            self.room_rows = []
             self.transfer_connected = False
             self.transfer_members = ()
             self.update_transfer_controls()
@@ -362,19 +374,36 @@ class GroupRoom(ttk.Frame):
             self.apply_button_state()
         self.update_transfer_controls()
         if state.message:
+            self.room_rows = []
             self.status.set(state.message)
             self.render_rows([])
             return
         room_status = "Raum geöffnet" if self.host else "Raum verbunden"
         mode = "Cloudflare · verschlüsselter Tunnel" if self.session.internet else "Lokaler Testraum"
         self.status.set(f"{room_status} · {len(state.members)} im Raum · {mode}")
+        self.room_rows = [self.shared_member_row(member, receive) for member in state.members]
         self.render_rows([self.member_row(member, receive, health, life, local_query, values) for member in state.members])
+
+    @staticmethod
+    def shared_member_row(member, receive):
+        name = f"{member.name} (du)" if member.own else member.name
+        if not receive:
+            return DisplayRow(member.id, name, "Empfang pausiert", None, member.own, data_status="Empfang pausiert")
+        if not member.online:
+            return DisplayRow(member.id, name, "Verbindung veraltet", None, member.own, data_status="Offline / veraltet")
+        if not member.sharing:
+            return DisplayRow(member.id, name, "Teilt keine Telemetrie", None, member.own, data_status="Teilen pausiert")
+        count = sum(present(value) for value in member.telemetry.values()) + int(member.health is not None) + int(member.status is not None)
+        return DisplayRow(member.id, name, character_status(member.health, member.status), member.health,
+                          member.own, member.telemetry, member.status,
+                          "Aktuelle Raumdaten" if count else "Wartet auf Messwerte")
 
     @staticmethod
     def member_row(member, receive, health, life, local_query, values=None):
         if member.own:
             status = character_status(health, life) if local_query else "Lokale Abfrage aus"
-            return DisplayRow(member.id, f"{member.name} (du)", status, health, True, values or {}, life)
+            return DisplayRow(member.id, f"{member.name} (du)", status, health, True, values or {}, life,
+                              "Lokal · teilt" if member.sharing else "Lokal · Teilen pausiert")
         if not receive:
             status = "Empfang aus"
         elif not member.online:
@@ -382,24 +411,29 @@ class GroupRoom(ttk.Frame):
         elif not member.sharing:
             status = "Teilt keine Telemetrie"
         else:
-            return DisplayRow(member.id, member.name, character_status(member.health, member.status), member.health, False, member.telemetry, member.status)
-        return DisplayRow(member.id, member.name, status, None)
+            return DisplayRow(member.id, member.name, character_status(member.health, member.status), member.health, False, member.telemetry, member.status, "Aktuelle Raumdaten" if member.telemetry or member.health is not None or member.status is not None else "Wartet auf Messwerte")
+        return DisplayRow(member.id, member.name, status, None, data_status=status)
 
     def render_rows(self, rows):
-        if rows != self.rows:
-            self.rows = rows
-            active = {row.id for row in rows}
-            removed = set(self.tree.get_children()) - active
-            if removed:
-                self.tree.delete(*removed)
-            for row in rows:
-                values = (row.name, percent_text(row.health), row.status)
-                if self.tree.exists(row.id):
-                    self.tree.item(row.id, values=values)
-                else:
-                    self.tree.insert("", "end", iid=row.id, values=values)
+        self.rows = list(rows)
+        table_rows = self.room_rows if self.session is not None else self.rows
+        active = {row.id for row in table_rows}
+        removed = set(self.tree.get_children()) - active
+        if removed: self.tree.delete(*removed)
+        for row in table_rows:
+            def value(key):
+                return formatted(key, row.values[key]) if present(row.values.get(key)) else "–"
+            role = " · ".join(value(key) for key in ("actor.state.crew_role", "actor.state.seat_name") if present(row.values.get(key))) or "–"
+            count = sum(present(item) for item in row.values.values()) + int(row.health is not None) + int(row.life is not None)
+            values = (row.name, row.data_status or ("Lokale Diagnose" if row.own else row.status),
+                      value("actor.state.location.hierarchy.display_name"), value("vehicle.state.name"),
+                      role, percent_text(row.health), row.status, str(count))
+            if self.tree.exists(row.id):
+                if self.tree.item(row.id, "values") != values: self.tree.item(row.id, values=values)
+            else:
+                self.tree.insert("", "end", iid=row.id, values=values)
         if self.monitor is not None and self.monitor.winfo_exists():
-            self.monitor.render(self.display_caption(), rows)
+            self.monitor.render(self.display_caption(), rows, room_rows=self.room_rows)
         if self.technical_monitor is not None and self.technical_monitor.winfo_exists():
             self.technical_monitor.render(self.display_caption(), rows)
 

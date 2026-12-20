@@ -2,7 +2,7 @@
 
 Star-Citizen-Gruppenhelfer mit thematischen Spiel-Overlays, einem Gefechtslagebild und einem separaten Technikmonitor. Jeder Teilnehmer entscheidet selbst, welche seiner Daten er mit dem Raum teilt. Zuschauer benötigen keinen laufenden Spielclient.
 
-Aktuelle Entwicklungsversion: **0.2.0-preview.5**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
+Aktuelle Entwicklungsversion: **0.2.0-preview.6**. Repository und Windows-Releases bleiben privat. Eine öffentliche Veröffentlichung und die Wahl einer Projektlizenz sind ausdrücklich noch ausstehend.
 
 ## Windows starten
 
@@ -74,6 +74,8 @@ Der Einstiegshinweis lautet **Raum erstellen oder einem Raum beitreten.** Die Ob
 
 Im Tab **Overlays** eine thematische Vorlage oder ein benutzerdefiniertes Profil hinzufügen. Pro Feld oder Thema sind **Kompakt**, **Aufgeklappt** und **Aus** verfügbar. Beschriftung, Rahmen, Deckkraft und Position sind weiterhin konfigurierbar und werden pro Benutzer gespeichert.
 
+Thematische Vorlagen wählen jetzt sämtliche passenden Felder zunächst als **Kompakt** aus. Die Feldauswahl einer Vorlage zeigt ausschließlich ihr Thema; **Umgebung** enthält beispielsweise Temperatur, atembare Atmosphäre, Strahlung, Gravitation und Druck, aber keine HP-/Lebensstatuszeile. Für eine eigene Mischung unterschiedlicher Themen **Benutzerdefiniert** verwenden. Bei bestehenden thematischen Profilen erfolgt einmalig eine Bereinigung und Aktivierung der passenden Inhalte. Titel, Position, Deckkraft, HUD-Abgleich und gelöschte Profile bleiben erhalten; spätere Abwahlen werden gespeichert. Benutzerdefinierte Profile werden nicht umgestellt. Overlay-Fenster werden weiterhin über **Einblenden** geöffnet.
+
 - Zum Löschen ein Overlay in der linken Liste markieren und **Overlay entfernen** oder die Entf-Taste verwenden. Auch das Standard-Gruppenoverlay lässt sich entfernen. Das Fenster wird geschlossen und das Profil dauerhaft gelöscht; es erscheint nach einem Neustart nicht von selbst wieder. Über **+ Overlay** oder **Gruppenoverlay einblenden** lässt es sich ausdrücklich neu anlegen.
 - Eigene Werte und freigegebene Daten anderer Spieler werden pro Teilnehmer thematisch zugeordnet.
 - Fehlende Felder und leere Themen werden ohne Platzhalter ausgelassen. Ein vollständig leeres Overlay wird vorübergehend unsichtbar und kehrt zurück, sobald Daten vorliegen.
@@ -84,13 +86,25 @@ Im Tab **Overlays** eine thematische Vorlage oder ein benutzerdefiniertes Profil
 
 ## Zweiter Monitor
 
-- **Ansicht für zweiten Monitor** öffnet das **Gefechtslagebild**: dunkle, responsive Sci-Fi-Spielerkarten mit Vital-, Schiffs-, Flug-, Quantum- und Missionsinformationen.
+- **Ansicht für zweiten Monitor** öffnet die **Strategieübersicht**: frei anordenbare Sci-Fi-Kacheln mit Vital-, Schiffs-, Flug-, Quantum- und Missionsinformationen aus dem Raum.
+- **Anordnung bearbeiten** einschalten, zum Verschieben die Kachel-Kopfzeile ziehen und zum Vergrößern oder Verkleinern **Größe ziehen** unten rechts verwenden. Optionales **Raster**, **Anordnung zurücksetzen** sowie **Details / Kompakt** stehen bereit. Position, Größe und Detailzustand werden lokal gespeichert; die normale Ansicht schützt vor versehentlichem Verschieben. Große Anordnungen sind horizontal und vertikal scrollbar.
+- **Flotte & Spieler**, **Schiffsmeldungen** und **Spieler** wechseln die Darstellung. Gelieferte Crewrolle und Sitzplatz stehen direkt im Kachelkopf. Schildbalken, aktive Warnungen und passende Flugdaten ergänzen die Werte.
+- Strategiekacheln und die Tabelle im verbundenen Gruppenraum verwenden ausschließlich empfangene Raumdaten, auch für den eigenen Spieler. Der Raum liefert dem Sender seit dieser Version seinen bereits gefilterten Datensatz zurück. Bei pausiertem Empfang oder Teilen werden die entsprechenden Werte entfernt. Ohne Raum bleiben die Strategiekacheln leer; lokale Werte sind im Kontrollreiter und Technikfenster nutzbar.
+- Das geladene Schema liefert keine eindeutige Schiffsinstanz-ID. Deshalb ist eine Schiffskachel ausdrücklich eine **Fahrzeugmeldung eines Spielers**. Gleich benannte Fahrzeuge werden nicht zu einer vermeintlich gemeinsamen Besatzung zusammengeführt. Ungeteilte Sitzplätze, Rollen oder Standorte werden weder ergänzt noch erraten. Für die eigenen Raumdaten im Strategieboard benötigt auch der Gastgeber diese Version; ältere Gastgeber geben dem Sender seine Daten noch nicht zurück.
 - **Technikfenster** öffnet ein unabhängiges Fenster für Sitzung, PC-/GPU-Leistung, VRAM, Netzwerk, Serverleistung und Shard.
 - In jedem Fenster steuert **Themen und Felder wählen** die persönliche Anzeige, unabhängig von der Freigabe durch den Sender. Änderungen dieser Auswahl werden gespeichert.
 - Der zusätzliche Reiter **Kontrollansicht · alle Felder** listet pro Spieler Thema, Feldname, aktuellen Wert und Datenstatus. Suche nach Spieler/Thema/Feld und **Nur vorhandene Werte** erleichtern die Kontrolle; ein Doppelklick zeigt den vollständigen Wert und Schema-Pfad.
 - Im Gefechtslagebild umfasst die Kontrollansicht alle **179 Schema-Pfade plus abgeleitete HP und Lebensstatus**; auch technische und derzeit nicht gelieferte Force-Feedback-Felder sind dort zur Diagnose erkennbar. Solange dieser Reiter aktiv ist, werden alle eigenen Felder des gestarteten Telemetriestreams lokal ausgewertet. Das startet weder den Abruf noch eine Datenfreigabe. Die normale Kartenansicht und das separate Technikfenster behalten ihre thematische Trennung.
 - Bei anderen Spielern erscheinen ausschließlich empfangene Freigaben. **Nicht empfangen** kann fehlend oder nicht freigegeben bedeuten. **0** und **Nein** zählen als vorhandene Werte. Im Technikfenster beschränkt sich dessen Kontrollansicht auf technische Felder.
 - Beide Fenster lassen sich unabhängig verschieben und schließen. Das Technikfenster ist auch ohne Gruppenraum für eigene Daten nutzbar.
+
+Der Gruppenraum zeigt **Teilnehmer, Datenstatus, Aufenthaltsort, Fahrzeug, Rolle/Sitz, HP, Zustand und Feldanzahl**. Ohne Raum zeigt die Tabelle die ausdrücklich als lokale Diagnose gekennzeichneten eigenen Werte. HP ohne Lebensereignis wird als **Lebensstatus unbekannt** eingeordnet; daraus wird kein Lebenszustand geraten.
+
+Die Anzeigen werden gebündelt bis zu viermal pro Sekunde aktualisiert. Kacheln, Wertzeilen und Balkenelemente bleiben bei Wertänderungen bestehen; nur geänderte Inhalte werden angepasst. Feste Wertzeilen und Kachelgrößen sowie erhaltene Auswahl und Scrollposition vermindern das bisherige Flackern. Nur neue oder entfallende Teilnehmer/Felder verändern die Struktur.
+
+## Telemetrietest
+
+Der Testbericht öffnet sich in einem scrollbaren, kopierbaren Fenster. Er trennt Datentransport, Frame-Folge, aktuellen Verbindungsstatus und tatsächlich im Testzeitraum gelieferte Themen/Felder. Ein empfangener Stream gilt auch dann als empfangen, wenn HP oder Sauerstoff in diesen fünf Sekunden fehlen. Wiederholte Frame-Nummern werden gesondert ausgewiesen. Game.log-Dienststartangaben erscheinen nur bei fehlendem Stream als Diagnosehilfe; die alte Windows-Umgebungsvariable wird nicht mehr als Erfolgsnachweis ausgegeben. Die Verfügbarkeit von Leistungs- und Netzwerkdaten hängt weiterhin von **Game Telemetry Debug Info** im Spiel ab.
 
 ## Aktualität und Versionsprüfung
 
@@ -150,3 +164,5 @@ Umsetzung, Prüfumfang und Grenzen: [docs/IMPLEMENTATION-0.2.md](docs/IMPLEMENTA
 - **19.12.2026** · Vorschau 0.2.0-preview.4: **Raum erstellen**, vereinfachter Einstieg und sichtbarer Hinweis auf den verschlüsselten Cloudflare-Tunnel. Overlays einschließlich Standardprofil dauerhaft entfernbar. Große grüne Auswahlkästchen für die Datenfreigabe und durchsuchbare Kontrollansicht aller Telemetriefelder im zweiten Monitor ergänzt.
 
 - **19.12.2026** · Vorschau 0.2.0-preview.5: Alle Telemetriefelder beim Start ausgewählt; ohne gespeicherte Freigabeauswahl auch sämtliche angebotenen Freigaben vorausgewählt. Gespeicherte Abwahlen bleiben erhalten. Abruf und Übertragung starten weiterhin über die jeweiligen Buttons.
+
+- **20.12.2026** · Vorschau 0.2.0-preview.6: Thematisch bereinigte, aktivierte Overlay-Vorlagen; erweiterte Raumtabelle und aussagekräftiger Testbericht. Frei anordenbare Strategiekacheln mit gespeicherter Größe/Position, ausschließlich aus geteilten Raumdaten. Wertzeilen und Balken werden ohne periodischen Neuaufbau aktualisiert.

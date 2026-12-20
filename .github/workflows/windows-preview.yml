@@ -6,7 +6,7 @@ on:
       tag:
         description: Tag for the private Windows test release
         type: string
-        default: v0.2.0-preview.5
+        default: v0.2.0-preview.6
   push:
     branches: [main]
     paths:
@@ -99,7 +99,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || 'v0.2.0-preview.5' }}
+          RELEASE_TAG: ${{ inputs.tag || 'v0.2.0-preview.6' }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]; then
             echo "Invalid preview tag" >&2
@@ -118,7 +118,7 @@ jobs:
             sha256sum --check SHA256SUMS.txt
           )
           cat > notes.md <<EOF
-          Telemetrie Helfer 0.2 Vorschau 5: alle Telemetriefelder und ohne gespeicherte Auswahl alle angebotenen Datenfreigaben vorausgewählt.
+          Telemetrie Helfer 0.2 Vorschau 6: frei anordenbare Strategiekacheln aus geteilten Raumdaten, ruhige Wertaktualisierung und überarbeitete Overlay-Vorlagen, Raumübersicht und Telemetriediagnose.
 
           Lade die Windows-ZIP unter **Assets**, entpacke den gesamten Ordner und starte **Telemetrie Helfer.exe**.
 
@@ -128,7 +128,9 @@ jobs:
 
           **Voreinstellungen:** Alle Telemetriefelder sind beim Start ausgewählt. Ohne gespeicherte Freigabeauswahl sind auch alle im Freigabereiter angebotenen Felder ausgewählt. Gespeicherte Abwahlen bleiben erhalten, auch eine vollständig leere Freigabe. Abruf und Teilen beginnen weiterhin erst über die jeweiligen Startbuttons.
 
-          **Neu:** Mit **Raum erstellen** einen verschlüsselten Cloudflare-Tunnel aufbauen oder einem Raum beitreten. **Lokal öffnen** entfällt. Im Tab Overlays ist **Overlay entfernen** direkt unter der Liste erreichbar, auch für das Standardprofil. Im zweiten Monitor zeigt **Kontrollansicht · alle Felder** eigene und empfangene Werte samt Datenstatus, Suche und Vollansicht. Die Datenfreigabe bleibt maßgeblich für fremde Werte.
+          **Strategie:** **Anordnung bearbeiten** aktiviert Ziehen und Größenänderung; Raster, gespeicherte Positionen, Größen und Detailzustände sind verfügbar. Kacheln und Raumtabelle verwenden ausschließlich geteilte Raumdaten, auch für dich selbst. Das geladene Schema enthält keine eindeutige Schiffsinstanz-ID: Fahrzeugmeldungen bleiben je Spieler getrennt. Sitz/Rolle und Messwerte werden ausschließlich angezeigt, wenn sie empfangen wurden. Für die eigenen Raumdaten benötigt der Gastgeber diese Version.
+
+          **Overlays und Diagnose:** Thematische Vorlagen enthalten alle passenden Felder in Kompakt; bestehende Themenvorlagen werden einmal bereinigt und aktiviert, etwa Umgebung ohne HP-Zeile. Eigene Mischungen bleiben unter Benutzerdefiniert möglich. Der Telemetrietest zeigt einen scrollbaren, kopierbaren Bericht mit Frame-Folge und gelieferten Themen. Wertzeilen und Balkenelemente bleiben bei Änderungen bestehen, statt laufend neu aufgebaut zu werden.
 
           Die Versionsprüfung kann bei diesem privaten Repository keine öffentlichen Release-Metadaten abrufen. Repository-Sichtbarkeit und Projektlizenz sind unverändert.
 

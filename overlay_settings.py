@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 from uuid import uuid4
-from telemetry_fields import HUD_FIELDS, ROOM_FIELDS, field_label
+from telemetry_fields import HUD_FIELDS, ROOM_FIELDS, field_label, theme_for
 
 ROOM_OVERLAY = "room-group"
 COMPACT = "Kompakt"
@@ -64,6 +64,23 @@ PRESETS.update({
         "vehicle.state.power.engines": COMPACT, "vehicle.state.doors.lock_state": DETAIL}),
 })
 
+PRESET_THEMES = {
+    "Schiffswerte": {"flight"}, "Umgebung": {"environment"}, "Vitalwerte": {"vitals"},
+    "Quantum-Reise": {"quantum"}, "Schilde und Warnungen": {"shields"},
+    "Missionen": {"missions"}, "Aufenthaltsort und Rechtslage": {"location"},
+    "Flugassistenz": {"assists"}, "Waffen und Gegenmaßnahmen": {"weapons"},
+    "Spielereignisse": {"events"}, "Schiff und Systeme": {"ship"},
+}
+
+
+def preset_fields(preset, schema_keys):
+    if preset == next(iter(PRESETS)):
+        return set(ROOM_FIELDS)
+    keys = set(schema_keys) | set(ROOM_FIELDS) | {OXYGEN}
+    if preset == "Benutzerdefiniert":
+        return {key for key in keys if theme_for(key) not in ("technical", "haptics")}
+    return {key for key in keys if theme_for(key) in PRESET_THEMES[preset]}
+
 def game_fields(keys):
     paths = {key for key in keys if key not in ROOM_FIELDS and key != OXYGEN}
     if OXYGEN in keys:
@@ -82,6 +99,21 @@ class OverlayProfile:
     position: tuple[int, int] | None = None
     hide_own_hud: bool = True
     hud_fields: list[str] = field(default_factory=lambda: sorted(HUD_FIELDS))
+    content_version: int = 0
+    disabled_fields: list[str] = field(default_factory=list)
+
+    def apply_catalog(self, schema_keys):
+        if self.preset == "Benutzerdefiniert":
+            self.content_version = 2
+            return
+        permitted = preset_fields(self.preset, schema_keys)
+        if self.content_version < 2:
+            self.fields = {key: COMPACT for key in sorted(permitted)}
+            self.disabled_fields = []
+        self.disabled_fields = sorted(set(self.disabled_fields) & permitted)
+        self.fields = {key: self.fields.get(key, COMPACT) for key in sorted(permitted)
+                       if key not in self.disabled_fields}
+        self.content_version = 2
 
     @classmethod
     def from_preset(cls, preset, profile_id=None):
@@ -132,8 +164,11 @@ class OverlayStore:
         fields = {key: mode for key, mode in modes.items() if mode in (COMPACT, DETAIL)}
         hud = data.get("hud_fields", sorted(HUD_FIELDS))
         hud = [key for key in hud if isinstance(key, str)] if isinstance(hud, list) else sorted(HUD_FIELDS)
+        disabled = data.get("disabled_fields", [])
+        disabled = [key for key in disabled if isinstance(key, str)] if isinstance(disabled, list) else []
         return OverlayProfile(path.stem, preset, title[:80], fields, data.get("border") is True, opacity, position,
-                              data.get("hide_own_hud", True) is True, hud)
+                              data.get("hide_own_hud", True) is True, hud,
+                              2 if data.get("content_version") == 2 else 0, disabled)
 
     def save(self, profile):
         self.directory.mkdir(parents=True, exist_ok=True)

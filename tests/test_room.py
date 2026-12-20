@@ -294,8 +294,10 @@ class RoomTest(unittest.TestCase):
             self.assertIs(guest.overlays.windows[ROOM_OVERLAY], overlay)
             self.assertEqual((overlay.winfo_rootx(), overlay.winfo_rooty()), confirmed)
 
-            host.overlays.preset.set("Umgebung")
+            host.overlays.preset.set("Benutzerdefiniert")
             host.overlays.add()
+            host.overlays.fields.selection_set(OXYGEN)
+            host.overlays.set_mode(COMPACT)
             host.overlays.toggle()
             environment = host.overlays.visible(host.overlays.selected)
             environment.profile.hide_own_hud = False

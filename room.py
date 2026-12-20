@@ -170,7 +170,7 @@ class _Room:
     @staticmethod
     def _member_view(other, player, now, receive):
         online = now - other.seen < FRESH_FOR
-        visible = receive and online and other.sharing and other is not player
+        visible = receive and online and other.sharing
         return {
             "id": other.id, "name": other.name, "own": other is player, "online": online,
             "sharing": other.sharing, "health": other.health if visible else None,
