@@ -135,3 +135,11 @@ Auf Nutzerwunsch entfällt der Preview-Zusatz. Die Anwendung meldet `1.0.0`, das
 Die Windows-EXE erhält Produktversion `1.0.0` und Dateiversion `1.0.0.0`. Der Build prüft die Übereinstimmung von Release-Tag, Anwendungsversion und den tatsächlichen EXE-Metadaten. Diese Versionsressource ist keine Herausgebersignatur. Codesignierung und Lizenzwahl bleiben separate, offene Schritte.
 
 Die vorhandene Versionsprüfung deckt zusätzlich das Upgrade von `0.2.0-preview.6` nach `v1.0.0`, den regulären Kanal ohne Vorschauen, den bereits aktuellen Stand und das Auslassen späterer Testversionen ab. Funktionstests, externe Tunneltests, Paketprüfung, Prüfsummen und ClamAV bleiben im Release-Ablauf enthalten.
+
+## Version 1.0.1 · Abbrechbarer Cloudflare-Raumaufbau
+
+Der bisherige Abbruch nach 30 Sekunden ohne Tunneladresse beziehungsweise 60 Sekunden ohne erfolgreiche öffentliche Erreichbarkeitsprüfung entfällt. Solange der Tunnelprozess läuft, werden ausstehende DNS-Einträge und vorübergehende HTTPS-Fehler im Abstand von zwei Sekunden erneut geprüft. Derselbe Tunnel und dieselbe zugewiesene Adresse bleiben währenddessen erhalten. Die bestehende alternative DNS-Abfrage sowie Hostnamen- und HTTPS-Zertifikatsprüfungen bleiben aktiv. Eine fehlende Komponente, ein beendeter Tunnelprozess oder eine abgelehnte Raumanfrage bleiben tatsächliche Fehler.
+
+Der Hintergrundlauf veröffentlicht den Wartestatus samt verstrichener Wartezeit bereits vor Ausgabe des Raumcodes. Die Oberfläche zeigt ihn an und bietet bis zur Verbindung **Raumaufbau abbrechen**, danach **Raum verlassen**. Ein manueller Abbruch setzt das Stoppsignal; die Hintergrundroutine schließt die Prüfverbindung, den Tunnelprozess und den lokalen Raum. Abbruch vor Zuweisung einer Tunneladresse und während der DNS-Wartezeit wird ohne Fehlermeldung behandelt. Das Schließen des Helfers beendet den Aufbau ebenfalls.
+
+Regressionstests simulieren minutenlange Verzögerungen vor der Adresszuweisung und bei DNS/HTTPS, erfolgreiches Fortsetzen mit demselben Tunnel, manuellen Abbruch in beiden Wartephasen einschließlich Ressourcenfreigabe sowie das tatsächliche Ende des Tunnelprozesses. Der Desktoptest prüft Wartestatus, Abbruchknopf, erneuten Aufbau und die anschließende Freigabe des Raumcodes. Die separate Wartefrist für den Beitritt als Gast bleibt bestehen.

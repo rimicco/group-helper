@@ -2,7 +2,7 @@
 
 Star-Citizen-Gruppenhelfer mit thematischen Spiel-Overlays, einem Gefechtslagebild und einem separaten Technikmonitor. Jeder Teilnehmer entscheidet selbst, welche seiner Daten er mit dem Raum teilt. Zuschauer benötigen keinen laufenden Spielclient.
 
-Aktuelle Version: **1.0.0**. Die Wahl einer eigenen Projektlizenz steht noch aus. Bestehende Fremdlizenzen bleiben erhalten. Die Vorbereitung und Prüfung der Veröffentlichung sind in [docs/PUBLISHING.md](docs/PUBLISHING.md) dokumentiert.
+Aktuelle Version: **1.0.1**. Die Wahl einer eigenen Projektlizenz steht noch aus. Bestehende Fremdlizenzen bleiben erhalten. Die Vorbereitung und Prüfung der Veröffentlichung sind in [docs/PUBLISHING.md](docs/PUBLISHING.md) dokumentiert.
 
 ## Windows starten
 
@@ -67,6 +67,8 @@ Force Feedback ist im Schema definiert, wird laut offizieller Dokumentation derz
 5. Den Empfang unabhängig davon mit **Gruppendaten empfangen** beziehungsweise **Empfang pausieren** steuern. Lokaler Abruf, Senden und Empfangen bleiben getrennte Funktionen.
 
 Beide Bereiche haben eine eigene Statusanzeige. Beim Teilen werden fehlende Raumverbindung, fehlende Feldauswahl, gestoppter lokaler Abruf und fehlende Messwerte unterschieden. **Daten werden geteilt** erscheint erst nach der Raumbestätigung. Beim Empfang werden Bereitschaft, Pause, wartende Daten und tatsächlich Daten liefernde Spieler angezeigt. Nullwerte gelten als vorhandene Daten. Bei schmalen Fenstern stehen die beiden Bereiche untereinander.
+
+Verzögert Cloudflare die Bereitstellung der Raumadresse, wartet **Raum erstellen** ohne feste Zeitgrenze mit demselben Tunnel weiter. Die Anzeige nennt den Wartestatus und die bisherige Wartezeit. Sobald der Raum erreichbar ist, wird der Raumcode automatisch freigegeben. Mit **Raumaufbau abbrechen** kannst du den Versuch jederzeit beenden; dabei werden Tunnel und Raum geschlossen. Nach erfolgreichem Aufbau heißt derselbe Knopf wieder **Raum verlassen**. Ein tatsächlich beendeter Tunnelprozess wird weiterhin als Fehler gemeldet.
 
 Der Sender filtert Werte vor der Übertragung, der Raumdienst prüft die Freigabe erneut. Bei einer Abwahl ersetzt der nächste Synchronisationszyklus den alten Datensatz; zurückgezogene Angaben bleiben nicht im Raumzustand. Die Aktualisierung erfolgt lokal etwa alle 0,4 s, bei entfernten Gästen etwa alle 0,65 s. Nicht freigegebene Felder werden nicht ausgeliefert. Der frei gewählte Raum-Anzeigename und die Teilnehmerliste bleiben für Raumteilnehmer sichtbar. Der separate Ingame-Spielerhandle ist ein freigebbares Telemetriefeld.
 
@@ -170,3 +172,4 @@ Umsetzung, Prüfumfang und Grenzen: [docs/IMPLEMENTATION-0.2.md](docs/IMPLEMENTA
 - **20.12.2026** · Vorschau 0.2.0-preview.6: Thematisch bereinigte, aktivierte Overlay-Vorlagen; erweiterte Raumtabelle und aussagekräftiger Testbericht. Frei anordenbare Strategiekacheln mit gespeicherter Größe/Position, ausschließlich aus geteilten Raumdaten. Wertzeilen und Balken werden ohne periodischen Neuaufbau aktualisiert.
 
 - **20.12.2026** · **1.0.0**: Reguläre Version ohne Preview-Zusatz. Anwendungsanzeige, Windows-Datei-/Produktversion und Release-Tag sind abgestimmt. Das GitHub-Release wird als reguläres aktuelles Release veröffentlicht; der Versionsvergleich erkennt das Upgrade von den bisherigen Vorschauen.
+- **23.12.2026** · **1.0.1**: Cloudflare-Raumaufbau wartet bei verzögerter Raumadresse und vorübergehend fehlender Erreichbarkeit ohne feste Zeitgrenze. Wartestatus mit Zeitangabe, automatisches Fortsetzen mit demselben Tunnel und **Raumaufbau abbrechen** ergänzt. Abbruch schließt Tunnel und lokalen Raum.

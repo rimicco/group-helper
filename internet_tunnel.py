@@ -18,7 +18,6 @@ from urllib.parse import urlencode
 TUNNEL_DOMAIN = "trycloudflare.com"
 TUNNEL_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 TUNNEL_URL = re.compile(rf"https://({TUNNEL_LABEL})\.trycloudflare\.com(?=[\s\"|/]|$)", re.IGNORECASE)
-START_TIMEOUT = 30
 DNS_HOST = "cloudflare-dns.com"
 DNS_CACHE_SECONDS = 30
 
@@ -156,14 +155,13 @@ class QuickTunnel:
                         first = False
 
     def wait_label(self, stop):
-        deadline = monotonic() + START_TIMEOUT
-        while not stop.is_set() and monotonic() < deadline:
+        while not stop.is_set():
             try:
                 return self.labels.get(timeout=0.2)
             except Empty:
                 if not self.running():
                     raise TunnelError("Der Cloudflare-Tunnel konnte nicht aufgebaut werden.") from None
-        raise TunnelError("Der Cloudflare-Tunnel ist nach 30 Sekunden nicht bereit.")
+        return None
 
     def wait_registration(self, stop):
         deadline = monotonic() + 12

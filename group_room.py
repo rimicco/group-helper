@@ -273,7 +273,12 @@ class GroupRoom(ttk.Frame):
         self.clipboard_notice.set("")
         self.apply_button_state()
 
-    def leave(self, reason="Raum verlassen."):
+    def leave(self, reason=None):
+        if reason is None:
+            if self.session is not None and not self.connected:
+                reason = "Raumaufbau abgebrochen." if self.host else "Verbindungsaufbau abgebrochen."
+            else:
+                reason = "Raum verlassen."
         if self.session is not None:
             self.session.close()
             self.session = None
@@ -293,6 +298,8 @@ class GroupRoom(ttk.Frame):
         for widget in (self.name_entry, self.code_entry):
             widget.state(["readonly" if in_session else "!readonly"])
         self.leave_button.state(["!disabled" if in_session else "disabled"])
+        self.leave_button.configure(text=("Raumaufbau abbrechen" if self.host else "Verbindung abbrechen")
+                                    if in_session and not self.connected else "Raum verlassen")
         for widget in (self.copy_button, self.monitor_button):
             widget.state(["!disabled" if self.connected else "disabled"])
         self.overlay_controls()
@@ -366,6 +373,8 @@ class GroupRoom(ttk.Frame):
             self.leave(state.error)
             return
         if not state.code:
+            if state.message:
+                self.status.set(state.message)
             self.update_transfer_controls()
             return
         if not self.connected:

@@ -17,7 +17,7 @@ from internet_tunnel import QuickTunnel, TUNNEL_DOMAIN, TUNNEL_LABEL, TunnelErro
 HOST = "127.0.0.1"
 POLL = 0.4
 INTERNET_POLL = 0.65
-INTERNET_READY_SECONDS = 60
+INTERNET_READY_POLL = 2
 INTERNET_JOIN_DNS_SECONDS = 20
 FRESH_FOR = 2.5
 LEAVE_AFTER = 14
@@ -296,27 +296,36 @@ class _RoomClient:
         return post_json(self.connection, path, body)
 
 
-def internet_code(host, tunnel, stop):
+def internet_code(host, tunnel, stop, progress=None):
+    started = monotonic()
     label = tunnel.wait_label(stop)
+    if label is None or stop.is_set():
+        return None
     code = f"NET.{label}.{host.secret}"
     address = parse_code(code)
     host.server.public_host = address.host
     tunnel.wait_registration(stop)
     connection = room_connection(address, timeout=2)
-    deadline = monotonic() + INTERNET_READY_SECONDS
-    last_problem = "keine HTTPS-Antwort"
     try:
-        while not stop.is_set() and monotonic() < deadline and tunnel.running():
+        while not stop.is_set():
+            if not tunnel.running():
+                raise TunnelError("Der Cloudflare-Tunnel wurde beendet. Öffne einen neuen Raum.")
+            waiting_for = "Cloudflare-Verbindung"
             try:
                 if post_json(connection, "/ready", {"secret": address.secret}).get("ready") is True:
                     return code
-            except RoomUnavailable as error:
-                last_problem = str(error)
-            stop.wait(0.8)
+            except RoomDNSUnavailable:
+                waiting_for = "Cloudflare-Raumadresse"
+            except RoomUnavailable:
+                pass
+            if progress is not None and not stop.is_set():
+                elapsed = max(0, int(monotonic() - started))
+                progress(f"Warte auf {waiting_for} … Wartezeit: {elapsed // 60}:{elapsed % 60:02d}. "
+                         "Der Aufbau läuft weiter, bis du ihn abbrichst.")
+            stop.wait(INTERNET_READY_POLL)
     finally:
         connection.close()
-    registration = "Tunnel registriert" if tunnel.registered.is_set() else "keine Tunnelregistrierung"
-    raise TunnelError(f"Cloudflare-Verbindung nicht bereit ({registration}, {last_problem}). Versuche es erneut.")
+    return None
 
 
 @dataclass(frozen=True)
@@ -396,7 +405,10 @@ class RoomSession:
                 code = client_code = host.code
                 if self.internet:
                     tunnel = QuickTunnel(host.port)
-                    code = internet_code(host, tunnel, self.stop)
+                    code = internet_code(host, tunnel, self.stop,
+                                         lambda message: self._publish(RoomState(message=message)))
+                    if code is None or self.stop.is_set():
+                        return
             client = self._join(client_code, name)
             if client is None:
                 return

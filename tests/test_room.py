@@ -1,13 +1,16 @@
 import os
+from queue import Empty
 import socket
 from tempfile import TemporaryDirectory
+from threading import Event
 from time import monotonic, sleep
 import unittest
 from unittest.mock import Mock, call, patch
 
 from overlay_settings import COMPACT, DETAIL, OXYGEN, PRESETS, ROOM_FIELDS, ROOM_OVERLAY, OverlayProfile, OverlayStore
-from room import (RoomDNSUnavailable, RoomError, RoomSession, _LocalRoom, _RoomClient,
-                  gauge_percent, parse_code, post_json, room_connection)
+from internet_tunnel import QuickTunnel, TunnelError
+from room import (RoomDNSUnavailable, RoomError, RoomSession, RoomUnavailable, _LocalRoom, _RoomClient,
+                  gauge_percent, internet_code, parse_code, post_json, room_connection)
 
 
 def wait_for(predicate, pump=lambda: None):
@@ -19,6 +22,126 @@ def wait_for(predicate, pump=lambda: None):
             return result
         sleep(0.02)
     raise AssertionError("Erwarteter Fenster- oder Raumzustand wurde nicht erreicht.")
+
+
+class TunnelStartupTest(unittest.TestCase):
+    def test_tunnel_address_can_arrive_after_several_minutes(self):
+        stop = Event()
+        clock = [0]
+        tunnel = QuickTunnel.__new__(QuickTunnel)
+        tunnel.process = Mock()
+        tunnel.process.poll.return_value = None
+        tunnel.labels = Mock()
+
+        def delayed_label(**_kwargs):
+            clock[0] += 120
+            if clock[0] < 360:
+                raise Empty
+            return "harbor-team-demo"
+
+        tunnel.labels.get.side_effect = delayed_label
+        with patch("internet_tunnel.monotonic", side_effect=lambda: clock[0]):
+            self.assertEqual(tunnel.wait_label(stop), "harbor-team-demo")
+        self.assertEqual(tunnel.labels.get.call_count, 3)
+
+    def test_waiting_for_tunnel_address_can_be_cancelled(self):
+        stop = Event()
+        tunnel = QuickTunnel.__new__(QuickTunnel)
+        tunnel.process = Mock()
+        tunnel.process.poll.return_value = None
+        tunnel.labels = Mock()
+
+        def cancel(**_kwargs):
+            stop.set()
+            raise Empty
+
+        tunnel.labels.get.side_effect = cancel
+        self.assertIsNone(tunnel.wait_label(stop))
+
+    def test_readiness_waits_through_dns_and_https_delays_on_the_same_tunnel(self):
+        host = Mock(secret="A" * 32)
+        tunnel = Mock()
+        tunnel.wait_label.return_value = "harbor-team-demo"
+        tunnel.running.return_value = True
+        connection = Mock()
+        stop = Event()
+        clock = [0]
+        progress = []
+
+        def advance(seconds):
+            clock[0] += seconds
+            return False
+
+        with patch("room.room_connection", return_value=connection), patch(
+            "room.post_json", side_effect=[RoomDNSUnavailable("DNS"), RoomDNSUnavailable("DNS"),
+                                           RoomUnavailable("HTTP 503"), {"ready": True}]
+        ) as probe, patch("room.monotonic", side_effect=lambda: clock[0]), patch(
+            "room.INTERNET_READY_POLL", 120
+        ), patch.object(stop, "wait", side_effect=advance):
+            code = internet_code(host, tunnel, stop, progress.append)
+
+        self.assertEqual(code, f"NET.harbor-team-demo.{host.secret}")
+        self.assertEqual(clock[0], 360)
+        self.assertEqual(probe.call_count, 4)
+        tunnel.wait_label.assert_called_once_with(stop)
+        tunnel.close.assert_not_called()
+        connection.close.assert_called_once()
+        self.assertTrue(any("Cloudflare-Raumadresse" in message for message in progress))
+        self.assertIn("Cloudflare-Verbindung", progress[-1])
+        self.assertIn("4:00", progress[-1])
+
+    def test_manual_cancellation_closes_tunnel_and_room_in_each_startup_phase(self):
+        for phase in ("address", "dns"):
+            with self.subTest(phase=phase):
+                host = _LocalRoom(internet=True)
+                tunnel = Mock()
+                tunnel.wait_label.return_value = "harbor-team-demo"
+                tunnel.running.return_value = True
+                pending = Event()
+                connection = Mock()
+
+                def wait_label(stop):
+                    pending.set()
+                    stop.wait(5)
+                    return None
+
+                def unresolved(*_args):
+                    pending.set()
+                    raise RoomDNSUnavailable("DNS")
+
+                if phase == "address":
+                    tunnel.wait_label.side_effect = wait_label
+                with patch("room._LocalRoom", return_value=host), patch(
+                    "room.QuickTunnel", return_value=tunnel
+                ), patch("room.room_connection", return_value=connection), patch(
+                    "room.post_json", side_effect=unresolved
+                ):
+                    session = RoomSession("Gastgeber", internet=True)
+                    try:
+                        wait_for(lambda: pending.is_set() and
+                                 (phase == "address" or session.snapshot().message))
+                        self.assertFalse(session.snapshot().code)
+                        session.close(wait=True)
+                        self.assertFalse(session.worker.is_alive())
+                        self.assertFalse(session.snapshot().error)
+                        tunnel.close.assert_called_once()
+                        self.assertEqual(host.server.socket.fileno(), -1)
+                        if phase == "dns":
+                            connection.close.assert_called_once()
+                    finally:
+                        session.close(wait=True)
+                        host.close()
+
+    def test_actual_tunnel_exit_is_reported_instead_of_waiting_forever(self):
+        host = Mock(secret="A" * 32)
+        tunnel = Mock()
+        tunnel.wait_label.return_value = "harbor-team-demo"
+        tunnel.running.return_value = False
+        connection = Mock()
+        with patch("room.room_connection", return_value=connection):
+            with self.assertRaisesRegex(TunnelError, "Tunnel wurde beendet"):
+                internet_code(host, tunnel, Event())
+        connection.close.assert_called_once()
 
 
 class RoomTest(unittest.TestCase):

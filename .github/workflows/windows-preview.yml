@@ -6,7 +6,7 @@ on:
       tag:
         description: Tag for the Windows release
         type: string
-        default: v1.0.0
+        default: v1.0.1
   push:
     branches: [main]
     paths:
@@ -28,7 +28,7 @@ jobs:
       - name: Verify the release tag matches the application version
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ inputs.tag || 'v1.0.0' }}
+          RELEASE_TAG: ${{ inputs.tag || 'v1.0.1' }}
         run: |
           $version = (python -c "from version_check import APP_VERSION; print(APP_VERSION)").Trim()
           if ($LASTEXITCODE -ne 0 -or $env:RELEASE_TAG -cne "v$version") {
@@ -115,7 +115,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || 'v1.0.0' }}
+          RELEASE_TAG: ${{ inputs.tag || 'v1.0.1' }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Invalid release tag" >&2
@@ -134,7 +134,9 @@ jobs:
             sha256sum --check SHA256SUMS.txt
           )
           cat > notes.md <<EOF
-          Telemetrie Helfer 1.0.0: reguläre Version ohne Preview-Zusatz. Versionsanzeige, Windows-Dateiversion und Release-Tag sind auf 1.0.0 abgestimmt.
+          Telemetrie Helfer 1.0.1: Der Cloudflare-Raumaufbau wartet bei verzögertem DNS und vorübergehend fehlender Erreichbarkeit ohne feste Zeitgrenze weiter. Sobald die Raumadresse funktioniert, wird derselbe Aufbau automatisch abgeschlossen.
+
+          **Raumaufbau abbrechen** beendet den wartenden Versuch und schließt Tunnel und Raum. Während des Wartens zeigt der Helfer den Status und die bisherige Wartezeit an. Nach erfolgreicher Verbindung heißt der Knopf wieder **Raum verlassen**.
 
           Lade die Windows-ZIP unter **Assets**, entpacke den gesamten Ordner und starte **Telemetrie Helfer.exe**.
 
